@@ -329,6 +329,8 @@ export interface GuardianDashboardData {
     linkedStudentsCount: number;
     combinedDueFees: number;
   };
+  selectedStudentId?: string | null;
+  selectedStudent?: StudentPortalSummary | null;
   linkedStudents: StudentPortalSummary[];
   notices: Array<{
     id: string;

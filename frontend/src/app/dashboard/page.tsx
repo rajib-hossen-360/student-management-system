@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -400,14 +400,20 @@ function StudentSummarySection({
         <StatCard
           title="Attendance Rate"
           value={`${summary.attendanceSummary.rate}%`}
-          subtitle={`${summary.attendanceSummary.present} present, ${summary.attendanceSummary.late} late of ${summary.attendanceSummary.total}`}
+          subtitle={`${summary.attendanceSummary.present} present • ${summary.attendanceSummary.late} late • ${summary.attendanceSummary.absent} absent (${summary.attendanceSummary.total} total)`}
           icon={CalendarCheck}
           tone="emerald"
         />
         <StatCard
           title="Enrolled Batches"
           value={summary.batches.length}
-          subtitle={summary.student.primaryCourseName}
+          subtitle={
+            summary.batches.length > 0
+              ? summary.batches
+                  .map((b) => `${b.name} (${b.code})`)
+                  .join(", ")
+              : "No active batch assigned"
+          }
           icon={Layers}
           tone="indigo"
         />
@@ -426,6 +432,47 @@ function StudentSummarySection({
           tone={summary.feeSummary.totalDue > 0 ? "rose" : "emerald"}
         />
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Enrolled Batches</CardTitle>
+          <CardDescription>
+            Active batch assignments for {summary.student.fullName} (
+            {summary.student.studentCode})
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {summary.batches.length === 0 ? (
+            <EmptyState
+              title="No active batches enrolled"
+              description="No active batch assignments were found for this student."
+            />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {summary.batches.map((b) => (
+                <div
+                  key={b.id}
+                  className="flex items-start justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {b.name}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {b.courseName} • {b.scheduleDays} ({b.startTime}–
+                      {b.endTime})
+                      {b.room ? ` • ${b.room}` : ""}
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="shrink-0 font-mono">
+                    {b.code}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="overflow-hidden">
@@ -476,33 +523,42 @@ function StudentSummarySection({
           <CardHeader>
             <CardTitle>Recent Fee Ledger</CardTitle>
           </CardHeader>
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Course / Period</TableHead>
-                <TableHead>Due</TableHead>
-                <TableHead>Paid</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {summary.feeSummary.recentRecords.map((f) => (
-                <TableRow key={f.id}>
-                  <TableCell>
-                    <p className="font-medium text-slate-900">{f.courseName}</p>
-                    <p className="text-xs text-slate-500">
-                      {f.billingMonth}/{f.billingYear}
-                    </p>
-                  </TableCell>
-                  <TableCell>{formatCurrency(f.amountDue)}</TableCell>
-                  <TableCell>{formatCurrency(f.amountPaid)}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={f.status} />
-                  </TableCell>
+          {summary.feeSummary.recentRecords.length === 0 ? (
+            <CardContent>
+              <EmptyState
+                title="No fee records"
+                description="Fee billing entries will appear once generated."
+              />
+            </CardContent>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Course / Period</TableHead>
+                  <TableHead>Due</TableHead>
+                  <TableHead>Paid</TableHead>
+                  <TableHead>Status</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {summary.feeSummary.recentRecords.map((f) => (
+                  <TableRow key={f.id}>
+                    <TableCell>
+                      <p className="font-medium text-slate-900">{f.courseName}</p>
+                      <p className="text-xs text-slate-500">
+                        {f.billingMonth}/{f.billingYear}
+                      </p>
+                    </TableCell>
+                    <TableCell>{formatCurrency(f.amountDue)}</TableCell>
+                    <TableCell>{formatCurrency(f.amountPaid)}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={f.status} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </Card>
       </div>
     </div>
@@ -554,33 +610,133 @@ function StudentDashboardView({ data }: { data: StudentDashboardData }) {
 }
 
 function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const currentStudent = data.linkedStudents[selectedIdx] ?? null;
+  const { token } = useAuth();
+  const [viewData, setViewData] = useState<GuardianDashboardData>(data);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(
+    data.selectedStudentId ?? data.linkedStudents[0]?.student.id ?? ""
+  );
+  const [switchingStudent, setSwitchingStudent] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const switchAbortRef = useRef<AbortController | null>(null);
+  const switchSeqRef = useRef(0);
+
+  useEffect(() => {
+    setViewData(data);
+    setSelectedStudentId((prev) => {
+      if (prev && data.linkedStudents.some((ls) => ls.student.id === prev)) {
+        return prev;
+      }
+      return data.selectedStudentId ?? data.linkedStudents[0]?.student.id ?? "";
+    });
+  }, [data]);
+
+  useEffect(() => {
+    return () => {
+      switchAbortRef.current?.abort();
+    };
+  }, []);
+
+  async function handleSelectStudent(studentId: string) {
+    if (!token) return;
+    if (studentId === selectedStudentId && !switchError) return;
+
+    setSelectedStudentId(studentId);
+    setSwitchError(null);
+    setSwitchingStudent(true);
+
+    switchAbortRef.current?.abort();
+    const controller = new AbortController();
+    switchAbortRef.current = controller;
+    const seq = ++switchSeqRef.current;
+
+    try {
+      const res = await apiFetch<DashboardOverviewResponse>(
+        `/dashboard/overview?studentId=${encodeURIComponent(studentId)}`,
+        { token, signal: controller.signal }
+      );
+      if (seq !== switchSeqRef.current) return;
+      if (res.data.role === "GUARDIAN") {
+        setViewData(res.data);
+      }
+    } catch (err) {
+      if (controller.signal.aborted || seq !== switchSeqRef.current) return;
+      setSwitchError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to load selected student summary"
+      );
+    } finally {
+      if (seq === switchSeqRef.current) {
+        setSwitchingStudent(false);
+      }
+    }
+  }
+
+  const candidateStudent =
+    viewData.selectedStudent &&
+    viewData.selectedStudent.student.id === selectedStudentId
+      ? viewData.selectedStudent
+      : viewData.linkedStudents.find(
+          (ls) => ls.student.id === selectedStudentId
+        ) ?? null;
+
+  const currentStudent =
+    !switchingStudent &&
+    !switchError &&
+    candidateStudent &&
+    candidateStudent.student.id === selectedStudentId
+      ? candidateStudent
+      : null;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Guardian Portal"
-        description={`Tracking ${data.summary.linkedStudentsCount} linked student(s) • Combined pending dues: ${formatCurrency(data.summary.combinedDueFees)}`}
+        description={`Combined Guardian Summary (${viewData.summary.linkedStudentsCount} linked student(s)) • Combined pending dues: ${formatCurrency(viewData.summary.combinedDueFees)}`}
       />
 
-      {data.linkedStudents.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {data.linkedStudents.map((ls, idx) => (
-            <Button
-              key={ls.student.id}
-              variant={idx === selectedIdx ? "default" : "outline"}
-              size="sm"
-              onClick={() => setSelectedIdx(idx)}
-            >
-              {ls.student.fullName} ({ls.student.studentCode})
-            </Button>
-          ))}
+      {viewData.linkedStudents.length > 0 ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            {viewData.linkedStudents.map((ls) => (
+              <Button
+                key={ls.student.id}
+                variant={
+                  ls.student.id === selectedStudentId ? "default" : "outline"
+                }
+                size="sm"
+                disabled={switchingStudent && ls.student.id === selectedStudentId}
+                onClick={() => void handleSelectStudent(ls.student.id)}
+              >
+                {ls.student.fullName} ({ls.student.studentCode})
+              </Button>
+            ))}
+          </div>
+          {currentStudent ? (
+            <p className="text-xs text-slate-600">
+              Showing selected student metrics for{" "}
+              <span className="font-semibold text-slate-900">
+                {currentStudent.student.fullName} (
+                {currentStudent.student.studentCode})
+              </span>{" "}
+              • {currentStudent.student.primaryCourseName}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
-      {currentStudent ? (
-        <StudentSummarySection summary={currentStudent} />
+      {switchingStudent ? (
+        <DashboardSkeleton />
+      ) : switchError ? (
+        <ErrorState
+          message={switchError}
+          onRetry={() => void handleSelectStudent(selectedStudentId)}
+        />
+      ) : currentStudent ? (
+        <StudentSummarySection
+          key={currentStudent.student.id}
+          summary={currentStudent}
+        />
       ) : (
         <EmptyState
           title="No linked students"
@@ -593,7 +749,7 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
           <CardTitle>Guardian Notices</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
-          {data.notices.map((n) => (
+          {viewData.notices.map((n) => (
             <div
               key={n.id}
               className="flex items-center justify-between border-b border-slate-100 pb-2 last:border-0 last:pb-0"

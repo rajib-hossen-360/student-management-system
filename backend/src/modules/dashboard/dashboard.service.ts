@@ -9,6 +9,7 @@ import {
   UserRole,
 } from "../../generated/prisma/client.js";
 import type { TenantAuthContext } from "../../types/express.js";
+import { AppError } from "../../utils/errors.js";
 import {
   getGuardianLinkedStudentIds,
   getTeacherAssignedBatchIds,
@@ -434,6 +435,7 @@ async function getStudentDashboardSummary(tenantId: string, studentId: string) {
         primaryCourse: { select: { name: true } },
         studentBatches: {
           where: { status: EnrollmentStatus.ACTIVE, batch: { deletedAt: null } },
+          orderBy: { batch: { code: "asc" } },
           include: {
             batch: {
               include: {
@@ -585,11 +587,18 @@ async function buildStudentDashboard(auth: TenantAuthContext) {
   };
 }
 
-async function buildGuardianDashboard(auth: TenantAuthContext) {
+async function buildGuardianDashboard(
+  auth: TenantAuthContext,
+  requestedStudentId?: string
+) {
   const linkedStudentIds = await getGuardianLinkedStudentIds(
     auth.tenantId,
     auth.userId
   );
+
+  if (requestedStudentId && !linkedStudentIds.includes(requestedStudentId)) {
+    throw new AppError(403, "FORBIDDEN", "Access denied for this student");
+  }
 
   const [students, notices] = await Promise.all([
     Promise.all(
@@ -625,6 +634,11 @@ async function buildGuardianDashboard(auth: TenantAuthContext) {
     0
   );
 
+  const selectedStudent =
+    (requestedStudentId
+      ? validStudents.find((s) => s.student.id === requestedStudentId)
+      : validStudents[0]) ?? null;
+
   return {
     role: auth.role,
     tenant: auth.tenant,
@@ -632,12 +646,17 @@ async function buildGuardianDashboard(auth: TenantAuthContext) {
       linkedStudentsCount: validStudents.length,
       combinedDueFees: Number(combinedDue.toFixed(2)),
     },
+    selectedStudentId: selectedStudent?.student.id ?? null,
+    selectedStudent,
     linkedStudents: validStudents,
     notices,
   };
 }
 
-export async function getDashboardOverview(auth: TenantAuthContext) {
+export async function getDashboardOverview(
+  auth: TenantAuthContext,
+  selectedStudentId?: string
+) {
   if (
     auth.role === UserRole.CENTER_OWNER ||
     auth.role === UserRole.ADMIN_STAFF
@@ -648,7 +667,10 @@ export async function getDashboardOverview(auth: TenantAuthContext) {
     return buildTeacherDashboard(auth);
   }
   if (auth.role === UserRole.STUDENT) {
+    if (selectedStudentId && selectedStudentId !== auth.studentId) {
+      throw new AppError(403, "FORBIDDEN", "Access denied for this student");
+    }
     return buildStudentDashboard(auth);
   }
-  return buildGuardianDashboard(auth);
+  return buildGuardianDashboard(auth, selectedStudentId);
 }

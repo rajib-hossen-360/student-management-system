@@ -13,7 +13,12 @@ dashboardRouter.get(
   "/overview",
   asyncHandler(async (req, res) => {
     const auth = getTenantAuth(req);
-    const data = await getDashboardOverview(auth);
+    const selectedStudentId =
+      typeof req.query.studentId === "string" &&
+      req.query.studentId.trim().length > 0
+        ? req.query.studentId.trim()
+        : undefined;
+    const data = await getDashboardOverview(auth, selectedStudentId);
     return sendSuccess(res, data);
   })
 );

@@ -748,10 +748,14 @@ export default function AttendancePage() {
 
           {tab === "report" ? (
             <div className="space-y-6">
-              {report ? (
+              {!reportLoading && report ? (
                 <div className="grid gap-4 sm:grid-cols-4">
                   <StatCard
-                    title="Overall Attendance Rate"
+                    title={
+                      user?.role === "GUARDIAN" && historyStudentFilter === "ALL"
+                        ? "Combined Attendance Rate"
+                        : "Attendance Rate"
+                    }
                     value={`${report.overall.rate}%`}
                     subtitle={`${report.overall.totalRecords} total records`}
                     icon={CalendarCheck}

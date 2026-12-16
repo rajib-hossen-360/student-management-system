@@ -43,6 +43,7 @@ export async function getGuardianLinkedStudentIds(
       student: { deletedAt: null },
     },
     select: { studentId: true },
+    orderBy: [{ isPrimary: "desc" }, { student: { studentCode: "asc" } }],
   });
   return links.map((l) => l.studentId);
 }

@@ -37,7 +37,9 @@ export function StatCard({
               {value}
             </p>
             {subtitle ? (
-              <p className="mt-1 truncate text-xs text-slate-500">{subtitle}</p>
+              <p className="mt-1 break-words text-xs leading-relaxed text-slate-500">
+                {subtitle}
+              </p>
             ) : null}
           </div>
           <div
