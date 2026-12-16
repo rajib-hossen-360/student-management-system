@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -114,6 +114,7 @@ export default function ExamsPage() {
   const [studentFilter, setStudentFilter] = useState("ALL");
 
   const [selectedExamId, setSelectedExamId] = useState("");
+  const examsRef = useRef<ExamItem[]>([]);
   const [marksSheet, setMarksSheet] = useState<ExamMarksSheetData | null>(null);
   const [marksDraft, setMarksDraft] = useState<
     Record<string, { marks: string; remarks: string }>
@@ -194,15 +195,17 @@ export default function ExamsPage() {
           : Promise.resolve({ data: [] as StudentExamResultItem[] }),
       ]);
 
+      examsRef.current = eRes.data;
       setExams(eRes.data);
       setCourses(cRes.data);
       setBatches(bRes.data);
       setMyResults(myRes.data);
 
-      if (!selectedExamId && eRes.data.length > 0) {
-        const firstPub = eRes.data.find((x) => x.status === "PUBLISHED");
-        setSelectedExamId((isPortalViewer ? firstPub : eRes.data[0])?.id ?? "");
-      }
+      const firstPub = eRes.data.find((x) => x.status === "PUBLISHED");
+      setSelectedExamId((prev) => {
+        if (prev && eRes.data.some((x) => x.id === prev)) return prev;
+        return (isPortalViewer ? firstPub : eRes.data[0])?.id ?? "";
+      });
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -221,7 +224,6 @@ export default function ExamsPage() {
     isStaff,
     canManageMarks,
     isPortalViewer,
-    selectedExamId,
   ]);
 
   useEffect(() => {
@@ -230,6 +232,7 @@ export default function ExamsPage() {
 
   const loadMarksSheet = useCallback(async () => {
     if (!token || !canManageMarks || !selectedExamId) return;
+    if (!examsRef.current.some((e) => e.id === selectedExamId)) return;
     setSheetLoading(true);
     try {
       const res = await apiFetch<ExamMarksSheetData>(
@@ -258,8 +261,9 @@ export default function ExamsPage() {
 
   const loadMeritList = useCallback(async () => {
     if (!token || !selectedExamId) return;
-    const examObj = exams.find((e) => e.id === selectedExamId);
-    if (isPortalViewer && examObj && examObj.status !== "PUBLISHED") {
+    const examObj = examsRef.current.find((e) => e.id === selectedExamId);
+    if (!examObj) return;
+    if (isPortalViewer && examObj.status !== "PUBLISHED") {
       setMeritData(null);
       return;
     }
@@ -275,7 +279,7 @@ export default function ExamsPage() {
     } finally {
       setMeritLoading(false);
     }
-  }, [token, selectedExamId, exams, isPortalViewer]);
+  }, [token, selectedExamId, isPortalViewer]);
 
   useEffect(() => {
     if (canManageMarks && staffTab === "marks") void loadMarksSheet();
@@ -429,7 +433,15 @@ export default function ExamsPage() {
           ? `Published results for ${exam.title}`
           : `Unpublished ${exam.title} for editing`
       );
-      await Promise.all([loadExamsAndMeta(), loadMarksSheet(), loadMeritList()]);
+      await loadExamsAndMeta();
+      if (canManageMarks && staffTab === "marks") {
+        await loadMarksSheet();
+      } else if (
+        (canManageMarks && staffTab === "merit") ||
+        (isPortalViewer && portalTab === "merit")
+      ) {
+        await loadMeritList();
+      }
     } catch (err) {
       toast.error(
         err instanceof ApiClientError ? err.message : "Failed to update status"
@@ -488,8 +500,13 @@ export default function ExamsPage() {
         method: "DELETE",
         token,
       });
+      const archivedId = archiveTarget.id;
+      examsRef.current = examsRef.current.filter((e) => e.id !== archivedId);
+      setExams(examsRef.current);
       toast.success("Examination archived");
-      if (selectedExamId === archiveTarget.id) setSelectedExamId("");
+      if (selectedExamId === archivedId) setSelectedExamId("");
+      if (marksSheet?.exam.id === archivedId) setMarksSheet(null);
+      if (meritData?.exam.id === archivedId) setMeritData(null);
       setArchiveTarget(null);
       await loadExamsAndMeta();
     } catch (err) {

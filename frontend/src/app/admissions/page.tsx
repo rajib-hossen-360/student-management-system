@@ -407,6 +407,7 @@ export default function AdmissionsPage() {
       );
       toast.success(`Application ${res.data.applicationRef} submitted`);
       setAppModalOpen(false);
+      setTab("applications");
       await loadData();
     } catch (err) {
       toast.error(
