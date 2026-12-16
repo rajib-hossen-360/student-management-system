@@ -1,0 +1,592 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CENTER_OWNER
+  ADMIN_STAFF
+  TEACHER
+  STUDENT
+  GUARDIAN
+}
+
+enum SubscriptionPlan {
+  STARTER
+  PROFESSIONAL
+  COMPLETE
+}
+
+enum TeacherStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum BatchStatus {
+  UPCOMING
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum DayOfWeek {
+  SATURDAY
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  DROPPED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  DROPPED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+}
+
+enum FeeStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  WAIVED
+}
+
+enum PaymentMethod {
+  CASH
+  BKASH
+  NAGAD
+  BANK_TRANSFER
+}
+
+enum FeePaymentEntryType {
+  PAYMENT
+  REVERSAL
+  ADJUSTMENT
+}
+
+enum FeeLedgerDirection {
+  CREDIT
+  DEBIT
+}
+
+enum ExamType {
+  WEEKLY
+  MONTHLY
+  MODEL_TEST
+  FINAL
+}
+
+enum ExamStatus {
+  SCHEDULED
+  ONGOING
+  COMPLETED
+  PUBLISHED
+}
+
+enum InquirySource {
+  WEBSITE
+  WALK_IN
+  PHONE
+  FACEBOOK
+  REFERRAL
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  INTERESTED
+  ENROLLED
+  NOT_INTERESTED
+}
+
+enum NoticeCategory {
+  GENERAL
+  ACADEMIC
+  EXAM
+  FEE
+  HOLIDAY
+  ADMISSION
+}
+
+enum NoticeAudience {
+  ALL
+  STUDENTS
+  TEACHERS
+  GUARDIANS
+}
+
+model Tenant {
+  id               String           @id @default(cuid())
+  name             String
+  slug             String           @unique
+  customDomain     String?          @unique
+  tagline          String?
+  phone            String?
+  email            String?
+  address          String?
+  websiteConfig    Json?
+  subscriptionPlan SubscriptionPlan @default(COMPLETE)
+  isActive         Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  users              User[]
+  courses            Course[]
+  teachers           Teacher[]
+  batches            Batch[]
+  classRoutines      ClassRoutine[]
+  students           Student[]
+  studentBatches     StudentBatch[]
+  guardianStudents   GuardianStudent[]
+  attendances        Attendance[]
+  feeRecords         FeeRecord[]
+  feePayments        FeePayment[]
+  examinations       Examination[]
+  examResults        ExamResult[]
+  admissionInquiries AdmissionInquiry[]
+  notices            Notice[]
+  auditLogs          AuditLog[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  phone        String?
+  avatarUrl    String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant             Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  teacherProfile     Teacher?           @relation("TeacherUserAccount")
+  studentProfile     Student?           @relation("StudentUserAccount")
+  guardianLinks      GuardianStudent[]  @relation("GuardianUserLinks")
+  markedAttendances  Attendance[]       @relation("AttendanceMarkedBy")
+  recordedPayments   FeePayment[]       @relation("FeePaymentRecordedBy")
+  enteredExamResults ExamResult[]       @relation("ExamResultEnteredBy")
+  assignedInquiries  AdmissionInquiry[] @relation("InquiryAssignedTo")
+  authoredNotices    Notice[]           @relation("NoticeAuthor")
+  auditLogs          AuditLog[]         @relation("AuditActor")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, role])
+}
+
+model Course {
+  id             String    @id @default(cuid())
+  tenantId       String
+  code           String
+  name           String
+  category       String
+  description    String?
+  durationMonths Int       @default(6)
+  monthlyFee     Decimal   @db.Decimal(10, 2)
+  admissionFee   Decimal   @default(0) @db.Decimal(10, 2)
+  isActive       Boolean   @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  batches            Batch[]
+  primaryStudents    Student[]
+  feeRecords         FeeRecord[]
+  examinations       Examination[]
+  admissionInquiries AdmissionInquiry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, deletedAt])
+}
+
+model Teacher {
+  id            String        @id @default(cuid())
+  tenantId      String
+  userId        String?       @unique
+  employeeCode  String
+  fullName      String
+  phone         String
+  email         String?
+  qualification String
+  subjects      String[]
+  bio           String?
+  avatarUrl     String?
+  joinDate      DateTime      @db.Date
+  status        TeacherStatus @default(ACTIVE)
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user          User?          @relation("TeacherUserAccount", fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  batches       Batch[]
+  classRoutines ClassRoutine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+  @@unique([tenantId, employeeCode])
+  @@index([tenantId, status, deletedAt])
+}
+
+model Batch {
+  id           String      @id @default(cuid())
+  tenantId     String
+  code         String
+  name         String
+  courseId     String
+  teacherId    String?
+  scheduleDays String
+  startTime    String
+  endTime      String
+  room         String?
+  maxCapacity  Int         @default(30)
+  startDate    DateTime    @db.Date
+  status       BatchStatus @default(ACTIVE)
+  deletedAt    DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  course         Course         @relation(fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  teacher        Teacher?       @relation(fields: [tenantId, teacherId], references: [tenantId, id], onDelete: Restrict)
+  classRoutines  ClassRoutine[]
+  studentBatches StudentBatch[]
+  attendances    Attendance[]
+  examinations   Examination[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, courseId, status, deletedAt])
+}
+
+model ClassRoutine {
+  id        String    @id @default(cuid())
+  tenantId  String
+  batchId   String
+  teacherId String?
+  dayOfWeek DayOfWeek
+  startTime String
+  endTime   String
+  subject   String
+  room      String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  batch   Batch    @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
+  teacher Teacher? @relation(fields: [tenantId, teacherId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, batchId, dayOfWeek])
+  @@index([tenantId, teacherId])
+}
+
+model Student {
+  id               String        @id @default(cuid())
+  tenantId         String
+  userId           String?       @unique
+  studentCode      String
+  fullName         String
+  phone            String
+  email            String?
+  avatarUrl        String?
+  address          String?
+  dateOfBirth      DateTime?     @db.Date
+  gender           Gender?
+  guardianName     String
+  guardianPhone    String
+  guardianRelation String        @default("Guardian")
+  admissionDate    DateTime      @db.Date
+  primaryCourseId  String
+  status           StudentStatus @default(ACTIVE)
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user                 User?              @relation("StudentUserAccount", fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  primaryCourse        Course             @relation(fields: [tenantId, primaryCourseId], references: [tenantId, id], onDelete: Restrict)
+  studentBatches       StudentBatch[]
+  guardianLinks        GuardianStudent[]
+  attendances          Attendance[]
+  feeRecords           FeeRecord[]
+  feePayments          FeePayment[]
+  examResults          ExamResult[]
+  convertedFromInquiry AdmissionInquiry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+  @@unique([tenantId, studentCode])
+  @@index([tenantId, status, deletedAt])
+  @@index([tenantId, primaryCourseId])
+}
+
+model StudentBatch {
+  id         String           @id @default(cuid())
+  tenantId   String
+  studentId  String
+  batchId    String
+  enrolledAt DateTime         @default(now())
+  status     EnrollmentStatus @default(ACTIVE)
+  notes      String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  student     Student      @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  batch       Batch        @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict)
+  attendances Attendance[]
+  examResults ExamResult[]
+
+  @@unique([tenantId, studentId, batchId])
+  @@index([tenantId, batchId, status])
+  @@index([tenantId, studentId, status])
+}
+
+model GuardianStudent {
+  id             String   @id @default(cuid())
+  tenantId       String
+  guardianUserId String
+  studentId      String
+  relationship   String
+  isPrimary      Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  tenant       Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  guardianUser User    @relation("GuardianUserLinks", fields: [tenantId, guardianUserId], references: [tenantId, id], onDelete: Restrict)
+  student      Student @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, guardianUserId, studentId])
+  @@index([tenantId, guardianUserId])
+  @@index([tenantId, studentId])
+}
+
+model Attendance {
+  id         String           @id @default(cuid())
+  tenantId   String
+  studentId  String
+  batchId    String
+  date       DateTime         @db.Date
+  status     AttendanceStatus
+  remarks    String?
+  markedById String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  studentBatch StudentBatch @relation(fields: [tenantId, studentId, batchId], references: [tenantId, studentId, batchId], onDelete: Restrict)
+  student      Student      @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  batch        Batch        @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict)
+  markedBy     User?        @relation("AttendanceMarkedBy", fields: [tenantId, markedById], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, studentId, batchId, date])
+  @@index([tenantId, batchId, date])
+  @@index([tenantId, studentId, date])
+}
+
+model FeeRecord {
+  id             String    @id @default(cuid())
+  tenantId       String
+  studentId      String
+  courseId       String
+  billingMonth   Int
+  billingYear    Int
+  amountDue      Decimal   @db.Decimal(10, 2)
+  discountAmount Decimal   @default(0) @db.Decimal(10, 2)
+  amountPaid     Decimal   @default(0) @db.Decimal(10, 2)
+  dueDate        DateTime  @db.Date
+  status         FeeStatus @default(UNPAID)
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  student     Student      @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  course      Course       @relation(fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  feePayments FeePayment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, studentId])
+  @@unique([tenantId, studentId, courseId, billingMonth, billingYear])
+  @@index([tenantId, billingYear, billingMonth, status])
+}
+
+model FeePayment {
+  id                String              @id @default(cuid())
+  tenantId          String
+  feeRecordId       String
+  studentId         String
+  receiptNumber     String
+  entryType         FeePaymentEntryType @default(PAYMENT)
+  direction         FeeLedgerDirection  @default(CREDIT)
+  amount            Decimal             @db.Decimal(10, 2)
+  paymentMethod     PaymentMethod
+  transactionRef    String?
+  idempotencyKey    String?
+  reversedPaymentId String?
+  paidAt            DateTime            @default(now())
+  recordedById      String?
+  notes             String?
+  createdAt         DateTime            @default(now())
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  feeRecord       FeeRecord    @relation(fields: [tenantId, feeRecordId, studentId], references: [tenantId, id, studentId], onDelete: Restrict)
+  student         Student      @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  reversedPayment FeePayment?  @relation("PaymentReversals", fields: [tenantId, reversedPaymentId], references: [tenantId, id], onDelete: Restrict)
+  reversals       FeePayment[] @relation("PaymentReversals")
+  recordedBy      User?        @relation("FeePaymentRecordedBy", fields: [tenantId, recordedById], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, receiptNumber])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, feeRecordId])
+  @@index([tenantId, studentId, paidAt])
+}
+
+model Examination {
+  id          String     @id @default(cuid())
+  tenantId    String
+  title       String
+  examType    ExamType
+  subject     String
+  courseId    String
+  batchId     String
+  examDate    DateTime   @db.Date
+  totalMarks  Decimal    @db.Decimal(6, 2)
+  passMarks   Decimal    @db.Decimal(6, 2)
+  status      ExamStatus @default(SCHEDULED)
+  description String?
+  deletedAt   DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  course      Course       @relation(fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  batch       Batch        @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict)
+  examResults ExamResult[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, batchId])
+  @@index([tenantId, batchId, examDate, deletedAt])
+}
+
+model ExamResult {
+  id            String   @id @default(cuid())
+  tenantId      String
+  examinationId String
+  batchId       String
+  studentId     String
+  marksObtained Decimal  @db.Decimal(6, 2)
+  percentage    Decimal  @db.Decimal(5, 2)
+  grade         String
+  isPassed      Boolean
+  rank          Int?
+  remarks       String?
+  enteredById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  examination  Examination  @relation(fields: [tenantId, examinationId, batchId], references: [tenantId, id, batchId], onDelete: Restrict)
+  studentBatch StudentBatch @relation(fields: [tenantId, studentId, batchId], references: [tenantId, studentId, batchId], onDelete: Restrict)
+  student      Student      @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  enteredBy    User?        @relation("ExamResultEnteredBy", fields: [tenantId, enteredById], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, examinationId, studentId])
+  @@index([tenantId, examinationId, rank])
+}
+
+model AdmissionInquiry {
+  id                 String        @id @default(cuid())
+  tenantId           String
+  applicantName      String
+  phone              String
+  email              String?
+  guardianName       String?
+  guardianPhone      String?
+  interestedCourseId String?
+  source             InquirySource @default(WALK_IN)
+  status             LeadStatus    @default(NEW)
+  followUpNotes      String?
+  nextFollowUpDate   DateTime?     @db.Date
+  convertedStudentId String?
+  assignedToId       String?
+  deletedAt          DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  interestedCourse Course?  @relation(fields: [tenantId, interestedCourseId], references: [tenantId, id], onDelete: Restrict)
+  convertedStudent Student? @relation(fields: [tenantId, convertedStudentId], references: [tenantId, id], onDelete: Restrict)
+  assignedTo       User?    @relation("InquiryAssignedTo", fields: [tenantId, assignedToId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, deletedAt])
+}
+
+model Notice {
+  id             String         @id @default(cuid())
+  tenantId       String
+  title          String
+  content        String
+  category       NoticeCategory @default(GENERAL)
+  targetAudience NoticeAudience @default(ALL)
+  isPublished    Boolean        @default(true)
+  isPinned       Boolean        @default(false)
+  publishedAt    DateTime?
+  authorId       String?
+  deletedAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  author User?  @relation("NoticeAuthor", fields: [tenantId, authorId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, isPublished, deletedAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User?   @relation("AuditActor", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+}

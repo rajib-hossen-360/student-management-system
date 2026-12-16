@@ -1,0 +1,22 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build & generated artifacts
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+backend/src/generated/prisma/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
