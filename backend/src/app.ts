@@ -1,6 +1,6 @@
 import cors from "cors";
 import express from "express";
-import helmet from "helmet";
+import * as helmetPkg from "helmet";
 import morgan from "morgan";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
@@ -22,7 +22,13 @@ export function createApp() {
   const app = express();
 
   app.set("trust proxy", 1);
-  app.use(helmet());
+  const helmetMiddleware = (
+    typeof helmetPkg === "function"
+      ? helmetPkg
+      : (helmetPkg as unknown as { default: () => express.RequestHandler })
+          .default
+  ) as () => express.RequestHandler;
+  app.use(helmetMiddleware());
   const configuredOrigins = env.CORS_ORIGIN.split(",")
     .map((o) => o.trim().replace(/\/+$/, ""))
     .filter(Boolean);
@@ -91,3 +97,6 @@ export function createApp() {
 
   return app;
 }
+
+const app = createApp();
+export default app;
