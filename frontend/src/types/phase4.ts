@@ -211,6 +211,21 @@ export interface StudentProfileDetail extends StudentItem {
     recordedResultsCount: number;
     note: string;
   };
+  recentExamResults?: Array<{
+    id: string;
+    examinationId: string;
+    title: string;
+    subject: string;
+    examType: string;
+    examDate: string;
+    marksObtained: number;
+    totalMarks: number;
+    percentage: number;
+    grade: string;
+    isPassed: boolean;
+    rank: number | null;
+    status: string;
+  }>;
 }
 
 export interface AttendanceSheetData {
@@ -329,4 +344,202 @@ export interface InstitutionSettings {
       youtube?: string;
     };
   } | null;
+}
+
+export interface AdmissionOverview {
+  totalEnquiries: number;
+  totalApplications: number;
+  pendingApplications: number;
+  pendingReviewOnly: number;
+  underReviewApplications: number;
+  approvedApplications: number;
+  rejectedApplications: number;
+  successfulAdmissions: number;
+  enquiryByStatus: Record<string, number>;
+  applicationByStatus: Record<string, number>;
+}
+
+export interface AdmissionInquiryItem {
+  id: string;
+  applicantName: string;
+  phone: string;
+  email: string | null;
+  guardianName: string | null;
+  guardianPhone: string | null;
+  interestedCourseId: string | null;
+  source: "WEBSITE" | "WALK_IN" | "PHONE" | "FACEBOOK" | "REFERRAL";
+  status: "NEW" | "CONTACTED" | "INTERESTED" | "ENROLLED" | "NOT_INTERESTED";
+  followUpNotes: string | null;
+  nextFollowUpDate: string | null;
+  convertedStudentId: string | null;
+  createdAt: string;
+  interestedCourse: { id: string; name: string; code: string } | null;
+  convertedStudent: {
+    id: string;
+    studentCode: string;
+    fullName: string;
+  } | null;
+  assignedTo: { id: string; name: string } | null;
+  applications: Array<{
+    id: string;
+    applicationRef: string;
+    status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "ADMITTED";
+  }>;
+}
+
+export interface AdmissionApplicationItem {
+  id: string;
+  applicationRef: string;
+  inquiryId: string | null;
+  applicantName: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  gender: "MALE" | "FEMALE" | "OTHER" | null;
+  dateOfBirth: string | null;
+  guardianName: string;
+  guardianPhone: string;
+  guardianRelation: string;
+  courseId: string;
+  preferredBatchId: string | null;
+  status: "PENDING" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "ADMITTED";
+  decisionNotes: string | null;
+  reviewedAt: string | null;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  admittedAt: string | null;
+  convertedStudentId: string | null;
+  createdAt: string;
+  course: {
+    id: string;
+    name: string;
+    code: string;
+    admissionFee: number;
+    monthlyFee: number;
+  };
+  preferredBatch: {
+    id: string;
+    name: string;
+    code: string;
+    maxCapacity: number;
+  } | null;
+  reviewedBy: { id: string; name: string } | null;
+  convertedStudent: {
+    id: string;
+    studentCode: string;
+    fullName: string;
+  } | null;
+}
+
+export interface ExamItem {
+  id: string;
+  title: string;
+  examType: "WEEKLY" | "MONTHLY" | "MODEL_TEST" | "FINAL";
+  subject: string;
+  courseId: string;
+  batchId: string;
+  examDate: string;
+  durationMinutes: number | null;
+  totalMarks: number;
+  passMarks: number;
+  status: "SCHEDULED" | "ONGOING" | "COMPLETED" | "PUBLISHED";
+  description: string | null;
+  course: { id: string; name: string; code: string };
+  batch: {
+    id: string;
+    name: string;
+    code: string;
+    _count: { studentBatches: number };
+  };
+  _count: { examResults: number };
+}
+
+export interface ExamMarksSheetData {
+  exam: {
+    id: string;
+    title: string;
+    examType: string;
+    subject: string;
+    examDate: string;
+    durationMinutes: number | null;
+    totalMarks: number;
+    passMarks: number;
+    status: "SCHEDULED" | "ONGOING" | "COMPLETED" | "PUBLISHED";
+    course: { id: string; name: string; code: string };
+    batch: { id: string; name: string; code: string };
+  };
+  rows: Array<{
+    resultId: string | null;
+    studentId: string;
+    studentCode: string;
+    fullName: string;
+    marksObtained: number | null;
+    percentage: number | null;
+    grade: string | null;
+    isPassed: boolean | null;
+    rank: number | null;
+    remarks: string | null;
+  }>;
+}
+
+export interface ExamMeritListData {
+  exam: {
+    id: string;
+    title: string;
+    examType: string;
+    subject: string;
+    examDate: string;
+    durationMinutes: number | null;
+    totalMarks: number;
+    passMarks: number;
+    status: "SCHEDULED" | "ONGOING" | "COMPLETED" | "PUBLISHED";
+    course: { id: string; name: string; code: string };
+    batch: { id: string; name: string; code: string };
+  };
+  statistics: {
+    totalAppeared: number;
+    passedCount: number;
+    failedCount: number;
+    passRate: number;
+    highestMarks: number;
+    averageMarks: number;
+  };
+  meritList: Array<{
+    id: string;
+    rank: number | null;
+    studentId: string;
+    studentCode: string;
+    fullName: string;
+    marksObtained: number;
+    totalMarks: number;
+    percentage: number;
+    grade: string;
+    isPassed: boolean;
+    remarks: string | null;
+  }>;
+}
+
+export interface StudentExamResultItem {
+  id: string;
+  studentId: string;
+  student: { id: string; studentCode: string; fullName: string };
+  examinationId: string;
+  examination: {
+    id: string;
+    title: string;
+    examType: string;
+    subject: string;
+    examDate: string;
+    totalMarks: number;
+    passMarks: number;
+    status: string;
+    course: { id: string; name: string; code: string };
+    batch: { id: string; name: string; code: string };
+  };
+  marksObtained: number;
+  percentage: number;
+  grade: string;
+  isPassed: boolean;
+  rank: number | null;
+  remarks: string | null;
 }

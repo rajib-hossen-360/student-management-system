@@ -113,7 +113,7 @@ export async function getStudentProfile(
   await assertStudentAccess(auth, studentId);
   const canViewFees = auth.role !== UserRole.TEACHER;
 
-  const [student, attendances, feeRecords, examResultsCount] = await Promise.all([
+  const [student, attendances, feeRecords, examResults] = await Promise.all([
     prisma.student.findFirst({
       where: { id: studentId, tenantId: auth.tenantId, deletedAt: null },
       include: {
@@ -164,8 +164,33 @@ export async function getStudentProfile(
           },
         })
       : Promise.resolve([]),
-    prisma.examResult.count({
-      where: { tenantId: auth.tenantId, studentId },
+    prisma.examResult.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        studentId,
+        examination: {
+          deletedAt: null,
+          ...(auth.role === UserRole.STUDENT || auth.role === UserRole.GUARDIAN
+            ? { status: "PUBLISHED" }
+            : {}),
+        },
+      },
+      orderBy: { examination: { examDate: "desc" } },
+      take: 10,
+      include: {
+        examination: {
+          select: {
+            id: true,
+            title: true,
+            subject: true,
+            examType: true,
+            examDate: true,
+            totalMarks: true,
+            passMarks: true,
+            status: true,
+          },
+        },
+      },
     }),
   ]);
 
@@ -220,9 +245,27 @@ export async function getStudentProfile(
         }
       : null,
     examinationPlaceholder: {
-      recordedResultsCount: examResultsCount,
-      note: "Full examination transcript and merit analytics arrive in Phase 5.",
+      recordedResultsCount: examResults.length,
+      note:
+        examResults.length > 0
+          ? `${examResults.length} examination result(s) recorded.`
+          : "No published examination results recorded yet.",
     },
+    recentExamResults: examResults.map((r) => ({
+      id: r.id,
+      examinationId: r.examinationId,
+      title: r.examination.title,
+      subject: r.examination.subject,
+      examType: r.examination.examType,
+      examDate: r.examination.examDate,
+      marksObtained: Number(r.marksObtained),
+      totalMarks: Number(r.examination.totalMarks),
+      percentage: Number(r.percentage),
+      grade: r.grade,
+      isPassed: r.isPassed,
+      rank: r.rank,
+      status: r.examination.status,
+    })),
   };
 }
 

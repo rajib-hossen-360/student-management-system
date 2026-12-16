@@ -80,3 +80,20 @@ export async function generateNextReceiptNumber(
   }
   return `${prefix}${String(maxSeq + 1).padStart(5, "0")}`;
 }
+
+export async function generateNextApplicationRef(
+  tx: Prisma.TransactionClient,
+  tenantId: string
+): Promise<string> {
+  const year = new Date().getUTCFullYear();
+  const prefix = `ADM-${year}-`;
+  const existing = await tx.admissionApplication.findMany({
+    where: { tenantId, applicationRef: { startsWith: prefix } },
+    select: { applicationRef: true },
+  });
+  let maxSeq = 0;
+  for (const row of existing) {
+    maxSeq = Math.max(maxSeq, extractTrailingNumber(row.applicationRef));
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(4, "0")}`;
+}

@@ -390,11 +390,41 @@ export default function StudentProfilePage() {
                       administrators, the student, and linked guardians.
                     </div>
                   )}
-                  <div className="rounded-lg border border-dashed border-slate-200 p-2.5 text-xs text-slate-500">
-                    <p className="font-medium text-slate-700">
-                      Examinations ({student.examinationPlaceholder.recordedResultsCount} records)
-                    </p>
-                    <p>{student.examinationPlaceholder.note}</p>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <p className="font-medium text-slate-700">
+                        Examinations ({student.examinationPlaceholder.recordedResultsCount} records)
+                      </p>
+                      <Link
+                        href="/exams"
+                        className="font-medium text-indigo-600 hover:underline"
+                      >
+                        View All
+                      </Link>
+                    </div>
+                    {student.recentExamResults &&
+                    student.recentExamResults.length > 0 ? (
+                      <div className="mt-2 space-y-1.5">
+                        {student.recentExamResults.slice(0, 3).map((er) => (
+                          <div
+                            key={er.id}
+                            className="flex items-center justify-between rounded bg-white px-2 py-1 border border-slate-100"
+                          >
+                            <span className="truncate font-medium text-slate-700 pr-2">
+                              {er.title}
+                            </span>
+                            <span className="shrink-0 font-semibold text-slate-900">
+                              {er.marksObtained}/{er.totalMarks} ({er.grade}
+                              {er.rank ? ` • #${er.rank}` : ""})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-slate-500">
+                        {student.examinationPlaceholder.note}
+                      </p>
+                    )}
                   </div>
                 </CardContent>
               </Card>

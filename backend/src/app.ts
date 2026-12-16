@@ -5,11 +5,13 @@ import morgan from "morgan";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import { admissionsRouter } from "./modules/admissions/admissions.routes.js";
 import { attendanceRouter } from "./modules/attendance/attendance.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { batchesRouter } from "./modules/batches/batches.routes.js";
 import { coursesRouter } from "./modules/courses/courses.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
+import { examsRouter } from "./modules/exams/exams.routes.js";
 import { feesRouter } from "./modules/fees/fees.routes.js";
 import { noticesRouter } from "./modules/notices/notices.routes.js";
 import { platformRouter } from "./modules/platform/platform.routes.js";
@@ -86,6 +88,8 @@ export function createApp() {
   app.use("/api/v1/batches", batchesRouter);
   app.use("/api/v1/attendance", attendanceRouter);
   app.use("/api/v1/fees", feesRouter);
+  app.use("/api/v1/admissions", admissionsRouter);
+  app.use("/api/v1/exams", examsRouter);
   app.use("/api/v1/notices", noticesRouter);
   app.use("/api/v1/tenants", tenantsRouter);
 

@@ -49,3 +49,10 @@ CHECK (
   AND "percentage" >= 0
   AND "percentage" <= 100
 );
+
+ALTER TABLE "Examination"
+ADD CONSTRAINT "chk_examination_duration_positive"
+CHECK (
+  "durationMinutes" IS NULL
+  OR "durationMinutes" > 0
+);
