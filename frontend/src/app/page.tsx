@@ -50,14 +50,15 @@ export default function HomePage() {
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-12 sm:px-6">
         <div className="max-w-3xl space-y-5">
-          <Badge>Phase 4 Coaching Management Demo Active</Badge>
+          <Badge>Phase 5 Management Demo Active</Badge>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-5xl">
             Shaping Academic Excellence & Competitive Success
           </h1>
           <p className="text-base text-slate-600 sm:text-lg">
             Welcome to Bright Future Coaching Center. Explore the multi-tenant
-            SaaS management platform across six verified roles—Super Admin,
-            Center Owner, Admin Staff, Teacher, Student, and Guardian.
+            SaaS management platform across six verified roles—with Student,
+            Batch, Attendance, Fee Ledger, Admission Management, Examinations
+            &amp; Results, and Notices inside the authenticated demo portal.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Button size="lg" asChild>
@@ -98,11 +99,13 @@ export default function HomePage() {
             <CardContent className="p-5 space-y-2">
               <BookOpen className="h-5 w-5 text-amber-600" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Public Coaching Website
+                Admissions &amp; Examinations Portal
               </h2>
               <p className="text-xs text-slate-500">
-                Full multi-page public website & online admission form will be
-                connected in Phase 5.
+                Admission Management and Examinations &amp; Results are
+                available inside the authenticated demo portal. A separate
+                public coaching website and public online admission form are not
+                part of the current demo.
               </p>
             </CardContent>
           </Card>
