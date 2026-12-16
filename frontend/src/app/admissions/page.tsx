@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -40,9 +40,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import type { TranslationDictionary } from "@/i18n/types";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatCurrency, formatDate, formatDateTime } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type {
   AdmissionApplicationItem,
   AdmissionInquiryItem,
@@ -51,41 +52,101 @@ import type {
   CourseItem,
 } from "@/types/phase4";
 
-const inquirySchema = z.object({
-  applicantName: z.string().trim().min(2, "Applicant name is required").max(120),
-  phone: z.string().trim().min(6, "Phone number is required").max(30),
-  email: z.union([z.literal(""), z.string().trim().email("Invalid email")]).optional(),
-  guardianName: z.string().trim().max(120).optional(),
-  guardianPhone: z.string().trim().max(30).optional(),
-  interestedCourseId: z.string().optional(),
-  source: z.enum(["WEBSITE", "WALK_IN", "PHONE", "FACEBOOK", "REFERRAL"]),
-  status: z.enum(["NEW", "CONTACTED", "INTERESTED", "ENROLLED", "NOT_INTERESTED"]),
-  followUpNotes: z.string().trim().max(1000).optional(),
-  nextFollowUpDate: z.string().optional(),
-});
+function buildInquirySchema(t: TranslationDictionary) {
+  return z.object({
+    applicantName: z
+      .string()
+      .trim()
+      .min(2, t.common.validation.minChars(2))
+      .max(120),
+    phone: z.string().trim().min(6, t.common.validation.minChars(6)).max(30),
+    email: z
+      .union([z.literal(""), z.string().trim().email(t.common.validation.invalidEmail)])
+      .optional(),
+    guardianName: z.string().trim().max(120).optional(),
+    guardianPhone: z.string().trim().max(30).optional(),
+    interestedCourseId: z.string().optional(),
+    source: z.enum(["WEBSITE", "WALK_IN", "PHONE", "FACEBOOK", "REFERRAL"]),
+    status: z.enum([
+      "NEW",
+      "CONTACTED",
+      "INTERESTED",
+      "ENROLLED",
+      "NOT_INTERESTED",
+    ]),
+    followUpNotes: z.string().trim().max(1000).optional(),
+    nextFollowUpDate: z.string().optional(),
+  });
+}
 
-type InquiryFormValues = z.infer<typeof inquirySchema>;
+type InquiryFormValues = z.infer<ReturnType<typeof buildInquirySchema>>;
 
-const applicationSchema = z.object({
-  applicantName: z.string().trim().min(2, "Applicant name is required").max(120),
-  phone: z.string().trim().min(6, "Phone is required").max(30),
-  email: z.union([z.literal(""), z.string().trim().email("Invalid email")]).optional(),
-  address: z.string().trim().max(255).optional(),
-  gender: z.string().optional(),
-  guardianName: z.string().trim().min(2, "Guardian name is required").max(120),
-  guardianPhone: z.string().trim().min(6, "Guardian phone is required").max(30),
-  guardianRelation: z.string().trim().min(2).max(50),
-  courseId: z.string().min(1, "Select course"),
-  preferredBatchId: z.string().optional(),
-  decisionNotes: z.string().trim().max(500).optional(),
-});
+function buildApplicationSchema(t: TranslationDictionary) {
+  return z.object({
+    applicantName: z
+      .string()
+      .trim()
+      .min(2, t.common.validation.minChars(2))
+      .max(120),
+    phone: z.string().trim().min(6, t.common.validation.minChars(6)).max(30),
+    email: z
+      .union([z.literal(""), z.string().trim().email(t.common.validation.invalidEmail)])
+      .optional(),
+    address: z.string().trim().max(255).optional(),
+    gender: z.string().optional(),
+    guardianName: z
+      .string()
+      .trim()
+      .min(2, t.common.validation.minChars(2))
+      .max(120),
+    guardianPhone: z
+      .string()
+      .trim()
+      .min(6, t.common.validation.minChars(6))
+      .max(30),
+    guardianRelation: z.string().trim().min(2).max(50),
+    courseId: z.string().min(1, t.common.validation.selectCourse),
+    preferredBatchId: z.string().optional(),
+    decisionNotes: z.string().trim().max(500).optional(),
+  });
+}
 
-type ApplicationFormValues = z.infer<typeof applicationSchema>;
+type ApplicationFormValues = z.infer<ReturnType<typeof buildApplicationSchema>>;
+
+const INQ_SOURCES = ["WALK_IN", "WEBSITE", "PHONE", "FACEBOOK", "REFERRAL"] as const;
+const INQ_STATUSES = [
+  "NEW",
+  "CONTACTED",
+  "INTERESTED",
+  "ENROLLED",
+  "NOT_INTERESTED",
+] as const;
+const APP_STATUSES = [
+  "PENDING",
+  "UNDER_REVIEW",
+  "APPROVED",
+  "REJECTED",
+  "ADMITTED",
+] as const;
 
 export default function AdmissionsPage() {
   const { user, token } = useAuth();
+  const {
+    t,
+    fmtCurrency,
+    fmtNumber,
+    fmtDate,
+    fmtDateTime,
+    statusLabel,
+    inquirySourceLabel,
+    genderLabel,
+    apiErrorMessage,
+  } = useLanguage();
   const allowed =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
+
+  const inquirySchema = useMemo(() => buildInquirySchema(t), [t]);
+  const applicationSchema = useMemo(() => buildApplicationSchema(t), [t]);
 
   const [tab, setTab] = useState<"enquiries" | "applications">("enquiries");
   const [overview, setOverview] = useState<AdmissionOverview | null>(null);
@@ -106,8 +167,12 @@ export default function AdmissionsPage() {
 
   // Enquiry modal
   const [inqModalOpen, setInqModalOpen] = useState(false);
-  const [editingInq, setEditingInq] = useState<AdmissionInquiryItem | null>(null);
-  const [archiveInq, setArchiveInq] = useState<AdmissionInquiryItem | null>(null);
+  const [editingInq, setEditingInq] = useState<AdmissionInquiryItem | null>(
+    null
+  );
+  const [archiveInq, setArchiveInq] = useState<AdmissionInquiryItem | null>(
+    null
+  );
 
   // Convert enquiry -> application modal
   const [convertTarget, setConvertTarget] =
@@ -213,11 +278,7 @@ export default function AdmissionsPage() {
       setCourses(crsRes.data);
       setBatches(bRes.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load admissions data"
-      );
+      setError(apiErrorMessage(err, t.admissions.loadFailed));
     } finally {
       setLoading(false);
     }
@@ -228,6 +289,8 @@ export default function AdmissionsPage() {
     inqSourceFilter,
     appStatusFilter,
     appCourseFilter,
+    apiErrorMessage,
+    t.admissions.loadFailed,
   ]);
 
   useEffect(() => {
@@ -291,21 +354,19 @@ export default function AdmissionsPage() {
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Admission enquiry updated");
+        toast.success(t.admissions.enquiryUpdatedToast);
       } else {
         await apiFetch("/admissions/inquiries", {
           method: "POST",
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Admission enquiry created");
+        toast.success(t.admissions.enquiryCreatedToast);
       }
       setInqModalOpen(false);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save enquiry"
-      );
+      toast.error(apiErrorMessage(err, t.admissions.enquirySaveFailed));
     }
   }
 
@@ -322,12 +383,12 @@ export default function AdmissionsPage() {
 
   async function handleConvertEnquiry() {
     if (!token || !convertTarget) return;
-    if (!convCourseId) {
-      toast.error("Select a course");
-      return;
-    }
-    if (convGuardianName.trim().length < 2 || convGuardianPhone.trim().length < 6) {
-      toast.error("Guardian name and phone are required");
+    if (
+      !convCourseId ||
+      convGuardianName.trim().length < 2 ||
+      convGuardianPhone.trim().length < 6
+    ) {
+      toast.error(t.admissions.selectCourseGuardianError);
       return;
     }
     setConverting(true);
@@ -346,18 +407,12 @@ export default function AdmissionsPage() {
           }),
         }
       );
-      toast.success(
-        `Application ${res.data.applicationRef} created from enquiry`
-      );
+      toast.success(t.admissions.convertedToast(res.data.applicationRef));
       setConvertTarget(null);
       setTab("applications");
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to convert enquiry"
-      );
+      toast.error(apiErrorMessage(err, t.admissions.convertFailed));
     } finally {
       setConverting(false);
     }
@@ -365,7 +420,8 @@ export default function AdmissionsPage() {
 
   function openNewApplication() {
     const firstCourse = courses[0]?.id ?? "";
-    const firstBatch = batches.find((b) => b.course.id === firstCourse)?.id ?? "";
+    const firstBatch =
+      batches.find((b) => b.course.id === firstCourse)?.id ?? "";
     appForm.reset({
       applicantName: "",
       phone: "+8801",
@@ -405,22 +461,20 @@ export default function AdmissionsPage() {
           }),
         }
       );
-      toast.success(`Application ${res.data.applicationRef} submitted`);
+      toast.success(
+        t.admissions.applicationSubmittedToast(res.data.applicationRef)
+      );
       setAppModalOpen(false);
       setTab("applications");
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to create application"
-      );
+      toast.error(apiErrorMessage(err, t.admissions.applicationCreateFailed));
     }
   }
 
   function openReviewModal(app: AdmissionApplicationItem) {
     setReviewTarget(app);
-    setReviewDecision(app.status === "PENDING" ? "APPROVED" : "APPROVED");
+    setReviewDecision("APPROVED");
     setReviewNotes(app.decisionNotes ?? "");
   }
 
@@ -436,15 +490,13 @@ export default function AdmissionsPage() {
           decisionNotes: reviewNotes.trim() || null,
         }),
       });
-      toast.success(`Application marked ${reviewDecision.replace("_", " ")}`);
+      toast.success(
+        t.admissions.applicationMarkedToast(statusLabel(reviewDecision))
+      );
       setReviewTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to update decision"
-      );
+      toast.error(apiErrorMessage(err, t.admissions.reviewFailed));
     } finally {
       setReviewing(false);
     }
@@ -473,14 +525,15 @@ export default function AdmissionsPage() {
         }),
       });
       toast.success(
-        `Enrolled ${res.data.student.fullName} (${res.data.student.studentCode})`
+        t.admissions.enrolledToast(
+          res.data.student.fullName,
+          res.data.student.studentCode
+        )
       );
       setEnrollTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Enrollment failed"
-      );
+      toast.error(apiErrorMessage(err, t.admissions.enrollFailed));
     } finally {
       setEnrolling(false);
     }
@@ -495,21 +548,19 @@ export default function AdmissionsPage() {
           method: "DELETE",
           token,
         });
-        toast.success("Enquiry archived");
+        toast.success(t.admissions.enquiryArchivedToast);
         setArchiveInq(null);
       } else if (archiveApp) {
         await apiFetch(`/admissions/applications/${archiveApp.id}`, {
           method: "DELETE",
           token,
         });
-        toast.success("Application archived");
+        toast.success(t.admissions.applicationArchivedToast);
         setArchiveApp(null);
       }
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Archive failed"
-      );
+      toast.error(apiErrorMessage(err, t.common.archiveFailed));
     } finally {
       setArchiving(false);
     }
@@ -518,7 +569,7 @@ export default function AdmissionsPage() {
   const enquiryColumns: DataTableColumn<AdmissionInquiryItem>[] = [
     {
       key: "applicant",
-      header: "Applicant",
+      header: t.admissions.colApplicant,
       render: (i) => (
         <div>
           <p className="font-medium text-slate-900">{i.applicantName}</p>
@@ -528,33 +579,34 @@ export default function AdmissionsPage() {
     },
     {
       key: "course",
-      header: "Desired Course / Source",
+      header: t.admissions.colDesiredCourseSource,
       render: (i) => (
         <div className="text-xs">
           <p className="font-medium text-slate-800">
-            {i.interestedCourse?.name || "Undecided"}
+            {i.interestedCourse?.name || t.admissions.undecided}
           </p>
-          <p className="text-slate-500">{i.source.replace("_", " ")}</p>
+          <p className="text-slate-500">{inquirySourceLabel(i.source)}</p>
         </div>
       ),
     },
     {
       key: "guardian",
-      header: "Guardian & Follow-Up",
+      header: t.admissions.colGuardianFollowUp,
       render: (i) => (
         <div className="text-xs text-slate-600 max-w-xs">
           <p className="font-medium text-slate-800">
-            {i.guardianName || "—"} {i.guardianPhone ? `• ${i.guardianPhone}` : ""}
+            {i.guardianName || "—"}{" "}
+            {i.guardianPhone ? `• ${i.guardianPhone}` : ""}
           </p>
           <p className="truncate text-slate-500">
-            {i.followUpNotes || "No notes"}
+            {i.followUpNotes || t.admissions.noNotes}
           </p>
         </div>
       ),
     },
     {
       key: "status",
-      header: "Status",
+      header: t.common.status,
       render: (i) => (
         <div className="space-y-1">
           <StatusBadge status={i.status} />
@@ -568,7 +620,7 @@ export default function AdmissionsPage() {
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
       render: (i) => (
         <div className="flex justify-end gap-1">
@@ -577,17 +629,17 @@ export default function AdmissionsPage() {
               size="sm"
               variant="outline"
               onClick={() => openConvertModal(i)}
-              title="Convert to Application"
+              title={t.admissions.convertToAppTooltip}
             >
               <ArrowRightCircle className="h-3.5 w-3.5 text-indigo-600" />
-              Apply
+              {t.admissions.convertBtn}
             </Button>
           ) : null}
           <Button
             size="sm"
             variant="ghost"
             onClick={() => openEditInquiry(i)}
-            title="Edit enquiry"
+            title={t.common.edit}
           >
             <Pencil className="h-3.5 w-3.5" />
           </Button>
@@ -596,7 +648,7 @@ export default function AdmissionsPage() {
             variant="ghost"
             className="text-rose-600 hover:text-rose-700"
             onClick={() => setArchiveInq(i)}
-            title="Archive enquiry"
+            title={t.common.archive}
           >
             <Archive className="h-3.5 w-3.5" />
           </Button>
@@ -608,43 +660,45 @@ export default function AdmissionsPage() {
   const applicationColumns: DataTableColumn<AdmissionApplicationItem>[] = [
     {
       key: "ref",
-      header: "Reference",
+      header: t.admissions.colReference,
       render: (a) => (
         <div>
           <p className="font-mono text-xs font-semibold text-indigo-700">
             {a.applicationRef}
           </p>
-          <p className="text-[11px] text-slate-500">{formatDate(a.createdAt)}</p>
+          <p className="text-[11px] text-slate-500">{fmtDate(a.createdAt)}</p>
         </div>
       ),
     },
     {
       key: "applicant",
-      header: "Applicant & Guardian",
+      header: t.admissions.colApplicantGuardian,
       render: (a) => (
         <div>
           <p className="font-medium text-slate-900">{a.applicantName}</p>
           <p className="text-xs text-slate-500">
-            {a.phone} • Guardian: {a.guardianName}
+            {a.phone} • {t.admissions.guardianInline(a.guardianName)}
           </p>
         </div>
       ),
     },
     {
       key: "course",
-      header: "Course & Batch",
+      header: t.admissions.colCourseBatch,
       render: (a) => (
         <div className="text-xs">
           <p className="font-medium text-slate-800">{a.course.name}</p>
           <p className="text-slate-500">
-            {a.preferredBatch ? a.preferredBatch.name : "Batch unassigned"}
+            {a.preferredBatch
+              ? a.preferredBatch.name
+              : t.admissions.noPreferredBatch}
           </p>
         </div>
       ),
     },
     {
       key: "status",
-      header: "Status",
+      header: t.common.status,
       render: (a) => (
         <div className="space-y-1">
           <StatusBadge status={a.status} />
@@ -661,7 +715,7 @@ export default function AdmissionsPage() {
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
       render: (a) => (
         <div className="flex justify-end gap-1">
@@ -669,7 +723,7 @@ export default function AdmissionsPage() {
             size="sm"
             variant="ghost"
             onClick={() => setDetailApp(a)}
-            title="View details"
+            title={t.common.details}
           >
             <Eye className="h-3.5 w-3.5" />
           </Button>
@@ -680,13 +734,13 @@ export default function AdmissionsPage() {
               onClick={() => openReviewModal(a)}
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
-              Review
+              {t.admissions.reviewBtn}
             </Button>
           ) : null}
           {a.status === "APPROVED" ? (
             <Button size="sm" onClick={() => openEnrollModal(a)}>
               <UserCheck className="h-3.5 w-3.5" />
-              Enroll
+              {t.admissions.enrollBtn}
             </Button>
           ) : null}
           {a.status !== "ADMITTED" ? (
@@ -695,7 +749,7 @@ export default function AdmissionsPage() {
               variant="ghost"
               className="text-rose-600 hover:text-rose-700"
               onClick={() => setArchiveApp(a)}
-              title="Archive application"
+              title={t.common.archive}
             >
               <Archive className="h-3.5 w-3.5" />
             </Button>
@@ -718,17 +772,17 @@ export default function AdmissionsPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Admission Management"
-            description="Track walk-in and online enquiries, review formal admission applications, and enroll approved students."
+            title={t.admissions.pageTitle}
+            description={t.admissions.pageDesc}
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" onClick={openCreateInquiry}>
                   <Plus className="h-4 w-4" />
-                  Add Enquiry
+                  {t.admissions.addEnquiry}
                 </Button>
                 <Button onClick={openNewApplication}>
                   <FilePlus2 className="h-4 w-4" />
-                  New Application
+                  {t.admissions.newApplication}
                 </Button>
               </div>
             }
@@ -736,37 +790,43 @@ export default function AdmissionsPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <StatCard
-              title="Total Enquiries"
-              value={overview?.totalEnquiries ?? 0}
-              subtitle={`${overview?.enquiryByStatus?.NEW ?? 0} new leads`}
+              title={t.admissions.totalEnquiries}
+              value={fmtNumber(overview?.totalEnquiries ?? 0)}
+              subtitle={t.admissions.newLeadsSubtitle(
+                fmtNumber(overview?.enquiryByStatus?.NEW ?? 0)
+              )}
               icon={UserPlus}
               tone="indigo"
             />
             <StatCard
-              title="Applications"
-              value={overview?.totalApplications ?? 0}
-              subtitle={`${overview?.pendingApplications ?? 0} awaiting review`}
+              title={t.admissions.totalApplications}
+              value={fmtNumber(overview?.totalApplications ?? 0)}
+              subtitle={t.admissions.awaitingReview(
+                fmtNumber(overview?.pendingApplications ?? 0)
+              )}
               icon={ClipboardCheck}
               tone="amber"
             />
             <StatCard
-              title="Approved"
-              value={overview?.approvedApplications ?? 0}
-              subtitle="Ready to enroll"
+              title={t.admissions.approvedApplications}
+              value={fmtNumber(overview?.approvedApplications ?? 0)}
+              subtitle={t.admissions.readyToEnroll}
               icon={CheckCircle2}
               tone="emerald"
             />
             <StatCard
-              title="Successful Admissions"
-              value={overview?.successfulAdmissions ?? 0}
-              subtitle={`${overview?.enquiryByStatus?.ENROLLED ?? 0} enquiry-linked`}
+              title={t.admissions.admittedStudents}
+              value={fmtNumber(overview?.successfulAdmissions ?? 0)}
+              subtitle={t.admissions.enquiryLinked(
+                fmtNumber(overview?.enquiryByStatus?.ENROLLED ?? 0)
+              )}
               icon={GraduationCap}
               tone="indigo"
             />
             <StatCard
-              title="Rejected"
-              value={overview?.rejectedApplications ?? 0}
-              subtitle="Declined applications"
+              title={t.admissions.rejected}
+              value={fmtNumber(overview?.rejectedApplications ?? 0)}
+              subtitle={t.admissions.declinedAppsSubtitle}
               icon={XCircle}
               tone="rose"
             />
@@ -782,7 +842,7 @@ export default function AdmissionsPage() {
                   : "text-slate-600 hover:bg-slate-50"
               }`}
             >
-              Enquiries ({inquiries.length})
+              {t.admissions.tabEnquiries(fmtNumber(inquiries.length))}
             </button>
             <button
               type="button"
@@ -793,7 +853,7 @@ export default function AdmissionsPage() {
                   : "text-slate-600 hover:bg-slate-50"
               }`}
             >
-              Applications & Approval ({applications.length})
+              {t.admissions.tabApplications(fmtNumber(applications.length))}
             </button>
           </div>
 
@@ -807,7 +867,7 @@ export default function AdmissionsPage() {
               columns={enquiryColumns}
               keyExtractor={(i) => i.id}
               isLoading={loading}
-              searchPlaceholder="Search applicant, phone, or guardian..."
+              searchPlaceholder={t.admissions.searchEnquiriesPlaceholder}
               searchFilter={(i, q) =>
                 i.applicantName.toLowerCase().includes(q) ||
                 i.phone.toLowerCase().includes(q) ||
@@ -820,29 +880,29 @@ export default function AdmissionsPage() {
                     onChange={(e) => setInqStatusFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Statuses</option>
-                    <option value="NEW">New</option>
-                    <option value="CONTACTED">Contacted</option>
-                    <option value="INTERESTED">Interested</option>
-                    <option value="ENROLLED">Enrolled</option>
-                    <option value="NOT_INTERESTED">Not Interested</option>
+                    <option value="ALL">{t.common.allStatuses}</option>
+                    {INQ_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {statusLabel(s)}
+                      </option>
+                    ))}
                   </select>
                   <select
                     value={inqSourceFilter}
                     onChange={(e) => setInqSourceFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Sources</option>
-                    <option value="WALK_IN">Walk-In</option>
-                    <option value="WEBSITE">Website</option>
-                    <option value="PHONE">Phone</option>
-                    <option value="FACEBOOK">Facebook</option>
-                    <option value="REFERRAL">Referral</option>
+                    <option value="ALL">{t.common.allSources}</option>
+                    {INQ_SOURCES.map((s) => (
+                      <option key={s} value={s}>
+                        {inquirySourceLabel(s)}
+                      </option>
+                    ))}
                   </select>
                 </>
               }
-              emptyTitle="No admission enquiries match"
-              emptyDescription="Create a new admission enquiry or clear active filters."
+              emptyTitle={t.admissions.emptyEnquiriesTitle}
+              emptyDescription={t.admissions.emptyEnquiriesDesc}
             />
           ) : (
             <DataTable
@@ -850,7 +910,7 @@ export default function AdmissionsPage() {
               columns={applicationColumns}
               keyExtractor={(a) => a.id}
               isLoading={loading}
-              searchPlaceholder="Search ref (ADM-...), name, or phone..."
+              searchPlaceholder={t.admissions.searchAppsPlaceholder}
               searchFilter={(a, q) =>
                 a.applicationRef.toLowerCase().includes(q) ||
                 a.applicantName.toLowerCase().includes(q) ||
@@ -864,19 +924,19 @@ export default function AdmissionsPage() {
                     onChange={(e) => setAppStatusFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Statuses</option>
-                    <option value="PENDING">Pending</option>
-                    <option value="UNDER_REVIEW">Under Review</option>
-                    <option value="APPROVED">Approved</option>
-                    <option value="REJECTED">Rejected</option>
-                    <option value="ADMITTED">Admitted</option>
+                    <option value="ALL">{t.common.allStatuses}</option>
+                    {APP_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {statusLabel(s)}
+                      </option>
+                    ))}
                   </select>
                   <select
                     value={appCourseFilter}
                     onChange={(e) => setAppCourseFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Courses</option>
+                    <option value="ALL">{t.common.allCourses}</option>
                     {courses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -885,8 +945,8 @@ export default function AdmissionsPage() {
                   </select>
                 </>
               }
-              emptyTitle="No admission applications yet"
-              emptyDescription="Convert an enquiry or submit a new admission application to begin reviewing candidates."
+              emptyTitle={t.admissions.emptyAppsTitle}
+              emptyDescription={t.admissions.emptyAppsDesc}
             />
           )}
         </div>
@@ -896,10 +956,12 @@ export default function AdmissionsPage() {
           <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {editingInq ? "Edit Admission Enquiry" : "New Admission Enquiry"}
+                {editingInq
+                  ? t.admissions.editEnquiryTitle
+                  : t.admissions.addEnquiryTitle}
               </DialogTitle>
               <DialogDescription>
-                Capture prospective student and guardian contact details for follow-up.
+                {t.admissions.enquiryModalDesc}
               </DialogDescription>
             </DialogHeader>
             <form
@@ -909,7 +971,7 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Applicant Name *
+                    {t.admissions.applicantName}
                   </label>
                   <Input {...inqForm.register("applicantName")} />
                   {inqForm.formState.errors.applicantName ? (
@@ -920,7 +982,7 @@ export default function AdmissionsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Phone *
+                    {t.admissions.applicantPhone}
                   </label>
                   <Input {...inqForm.register("phone")} />
                 </div>
@@ -928,13 +990,13 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Name
+                    {t.admissions.guardianName}
                   </label>
                   <Input {...inqForm.register("guardianName")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Phone
+                    {t.admissions.guardianPhone}
                   </label>
                   <Input {...inqForm.register("guardianPhone")} />
                 </div>
@@ -942,13 +1004,13 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Desired Course
+                    {t.admissions.desiredCourse}
                   </label>
                   <select
                     {...inqForm.register("interestedCourseId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="">Undecided</option>
+                    <option value="">{t.admissions.undecided}</option>
                     {courses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -958,54 +1020,60 @@ export default function AdmissionsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Source
+                    {t.admissions.sourceLabel}
                   </label>
                   <select
                     {...inqForm.register("source")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="WALK_IN">Walk-In</option>
-                    <option value="WEBSITE">Website</option>
-                    <option value="PHONE">Phone</option>
-                    <option value="FACEBOOK">Facebook</option>
-                    <option value="REFERRAL">Referral</option>
+                    {INQ_SOURCES.map((s) => (
+                      <option key={s} value={s}>
+                        {inquirySourceLabel(s)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Status
+                    {t.admissions.leadStatus}
                   </label>
                   <select
                     {...inqForm.register("status")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="NEW">New</option>
-                    <option value="CONTACTED">Contacted</option>
-                    <option value="INTERESTED">Interested</option>
-                    <option value="NOT_INTERESTED">Not Interested</option>
-                    <option value="ENROLLED">Enrolled</option>
+                    {INQ_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {statusLabel(s)}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Email
+                    {t.admissions.email}
                   </label>
                   <Input type="email" {...inqForm.register("email")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Next Follow-Up Date
+                    {t.admissions.nextFollowUpLabel}
                   </label>
-                  <Input type="date" {...inqForm.register("nextFollowUpDate")} />
+                  <Input
+                    type="date"
+                    {...inqForm.register("nextFollowUpDate")}
+                  />
                 </div>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Follow-Up Notes
+                  {t.admissions.followUpNotes}
                 </label>
-                <Input {...inqForm.register("followUpNotes")} />
+                <Input
+                  {...inqForm.register("followUpNotes")}
+                  placeholder={t.admissions.followUpPlaceholder}
+                />
               </div>
               <DialogFooter>
                 <Button
@@ -1013,14 +1081,17 @@ export default function AdmissionsPage() {
                   variant="outline"
                   onClick={() => setInqModalOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
-                <Button type="submit" disabled={inqForm.formState.isSubmitting}>
+                <Button
+                  type="submit"
+                  disabled={inqForm.formState.isSubmitting}
+                >
                   {inqForm.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editingInq
-                      ? "Save Enquiry"
-                      : "Create Enquiry"}
+                      ? t.admissions.saveEnquiry
+                      : t.admissions.createEnquiry}
                 </Button>
               </DialogFooter>
             </form>
@@ -1036,17 +1107,17 @@ export default function AdmissionsPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Convert Enquiry to Application</DialogTitle>
+              <DialogTitle>{t.admissions.convertTitle}</DialogTitle>
               <DialogDescription>
                 {convertTarget
-                  ? `Creates a tracked admission application with an auto-generated ADM reference for ${convertTarget.applicantName}.`
+                  ? t.admissions.convertDesc(convertTarget.applicantName)
                   : ""}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Target Course *
+                  {t.admissions.targetCourse}
                 </label>
                 <select
                   value={convCourseId}
@@ -1056,7 +1127,7 @@ export default function AdmissionsPage() {
                   }}
                   className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                 >
-                  <option value="">Select course...</option>
+                  <option value="">{t.common.selectOption}</option>
                   {courses.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.code})
@@ -1066,17 +1137,22 @@ export default function AdmissionsPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Preferred Batch (Optional)
+                  {t.admissions.preferredBatchOptional}
                 </label>
                 <select
                   value={convBatchId}
                   onChange={(e) => setConvBatchId(e.target.value)}
                   className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                 >
-                  <option value="">Assign later</option>
+                  <option value="">{t.admissions.noSpecificBatch}</option>
                   {convBatches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} ({b._count.studentBatches}/{b.maxCapacity})
+                      {b.name} (
+                      {t.admissions.seatsUsedBadge(
+                        fmtNumber(b._count.studentBatches),
+                        fmtNumber(b.maxCapacity)
+                      )}
+                      )
                     </option>
                   ))}
                 </select>
@@ -1084,7 +1160,7 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Name *
+                    {t.admissions.guardianName}
                   </label>
                   <Input
                     value={convGuardianName}
@@ -1093,7 +1169,7 @@ export default function AdmissionsPage() {
                 </div>
                 <div className="space-y-1 sm:col-span-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Phone *
+                    {t.admissions.guardianPhone}
                   </label>
                   <Input
                     value={convGuardianPhone}
@@ -1102,7 +1178,7 @@ export default function AdmissionsPage() {
                 </div>
                 <div className="space-y-1 sm:col-span-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Relation *
+                    {t.admissions.guardianRelation}
                   </label>
                   <Input
                     value={convGuardianRel}
@@ -1112,17 +1188,16 @@ export default function AdmissionsPage() {
               </div>
             </div>
             <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setConvertTarget(null)}
-              >
-                Cancel
+              <Button variant="outline" onClick={() => setConvertTarget(null)}>
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={converting}
                 onClick={() => void handleConvertEnquiry()}
               >
-                {converting ? "Converting..." : "Create Application"}
+                {converting
+                  ? t.admissions.convertingBtn
+                  : t.admissions.createApplicationBtn}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1132,9 +1207,9 @@ export default function AdmissionsPage() {
         <Dialog open={appModalOpen} onOpenChange={setAppModalOpen}>
           <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Submit Admission Application</DialogTitle>
+              <DialogTitle>{t.admissions.applicationModalTitle}</DialogTitle>
               <DialogDescription>
-                Generates a unique application reference for review and approval.
+                {t.admissions.applicationModalDesc}
               </DialogDescription>
             </DialogHeader>
             <form
@@ -1144,13 +1219,13 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Applicant Name *
+                    {t.admissions.applicantName}
                   </label>
                   <Input {...appForm.register("applicantName")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Phone *
+                    {t.admissions.applicantPhone}
                   </label>
                   <Input {...appForm.register("phone")} />
                 </div>
@@ -1158,19 +1233,19 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Name *
+                    {t.admissions.guardianName}
                   </label>
                   <Input {...appForm.register("guardianName")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Phone *
+                    {t.admissions.guardianPhone}
                   </label>
                   <Input {...appForm.register("guardianPhone")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Relation *
+                    {t.admissions.guardianRelation}
                   </label>
                   <Input {...appForm.register("guardianRelation")} />
                 </div>
@@ -1178,13 +1253,13 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Course *
+                    {t.admissions.targetCourse}
                   </label>
                   <select
                     {...appForm.register("courseId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="">Select course...</option>
+                    <option value="">{t.common.selectOption}</option>
                     {courses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.code})
@@ -1194,13 +1269,13 @@ export default function AdmissionsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Preferred Batch
+                    {t.admissions.preferredBatchOptional}
                   </label>
                   <select
                     {...appForm.register("preferredBatchId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="">Assign later</option>
+                    <option value="">{t.admissions.noSpecificBatch}</option>
                     {appFormBatches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -1212,27 +1287,27 @@ export default function AdmissionsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Email
+                    {t.admissions.email}
                   </label>
                   <Input type="email" {...appForm.register("email")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Gender
+                    {t.admissions.genderLabel}
                   </label>
                   <select
                     {...appForm.register("gender")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                    <option value="OTHER">Other</option>
+                    <option value="MALE">{genderLabel("MALE")}</option>
+                    <option value="FEMALE">{genderLabel("FEMALE")}</option>
+                    <option value="OTHER">{genderLabel("OTHER")}</option>
                   </select>
                 </div>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Address
+                  {t.admissions.addressLabel}
                 </label>
                 <Input {...appForm.register("address")} />
               </div>
@@ -1242,12 +1317,15 @@ export default function AdmissionsPage() {
                   variant="outline"
                   onClick={() => setAppModalOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
-                <Button type="submit" disabled={appForm.formState.isSubmitting}>
+                <Button
+                  type="submit"
+                  disabled={appForm.formState.isSubmitting}
+                >
                   {appForm.formState.isSubmitting
-                    ? "Submitting..."
-                    : "Submit Application"}
+                    ? t.admissions.submittingBtn
+                    : t.admissions.submitApplication}
                 </Button>
               </DialogFooter>
             </form>
@@ -1264,7 +1342,7 @@ export default function AdmissionsPage() {
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>
-                Application {detailApp?.applicationRef}
+                {t.admissions.appDetailsTitle(detailApp?.applicationRef ?? "")}
               </DialogTitle>
               <DialogDescription>
                 {detailApp?.applicantName} • {detailApp?.course.name}
@@ -1273,66 +1351,90 @@ export default function AdmissionsPage() {
             {detailApp ? (
               <div className="space-y-3 text-xs">
                 <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
-                  <span className="text-slate-600">Current Status</span>
+                  <span className="text-slate-600">
+                    {t.admissions.currentStatusLabel}
+                  </span>
                   <StatusBadge status={detailApp.status} />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <p className="text-slate-500">Applicant Phone</p>
-                    <p className="font-medium text-slate-900">{detailApp.phone}</p>
+                    <p className="text-slate-500">
+                      {t.admissions.applicantPhone}
+                    </p>
+                    <p className="font-medium text-slate-900">
+                      {detailApp.phone}
+                    </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Guardian</p>
+                    <p className="text-slate-500">
+                      {t.admissions.guardianName}
+                    </p>
                     <p className="font-medium text-slate-900">
                       {detailApp.guardianName} ({detailApp.guardianPhone})
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Course Fee Structure</p>
+                    <p className="text-slate-500">
+                      {t.admissions.courseFeeStructure}
+                    </p>
                     <p className="font-medium text-slate-900">
-                      Adm {formatCurrency(detailApp.course.admissionFee)} +{" "}
-                      {formatCurrency(detailApp.course.monthlyFee)}/mo
+                      {t.admissions.admissionMonthlyFeeLine(
+                        fmtCurrency(detailApp.course.admissionFee),
+                        fmtCurrency(detailApp.course.monthlyFee)
+                      )}
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Reviewed By</p>
+                    <p className="text-slate-500">{t.admissions.reviewedBy}</p>
                     <p className="font-medium text-slate-900">
-                      {detailApp.reviewedBy?.name || "Pending review"}
+                      {detailApp.reviewedBy?.name ||
+                        t.admissions.pendingReview}
                     </p>
                   </div>
                 </div>
                 <div className="space-y-1 rounded-lg border border-slate-200 p-3">
                   <p className="font-semibold text-slate-700 flex items-center gap-1.5">
                     <Clock className="h-3.5 w-3.5 text-indigo-600" />
-                    Approval Timeline
+                    {t.admissions.approvalTimeline}
                   </p>
                   <p className="text-slate-600">
-                    Applied: {formatDateTime(detailApp.createdAt)}
+                    {t.admissions.submittedLabel(
+                      fmtDateTime(detailApp.createdAt)
+                    )}
                   </p>
                   {detailApp.reviewedAt ? (
                     <p className="text-slate-600">
-                      Reviewed: {formatDateTime(detailApp.reviewedAt)}
+                      {t.admissions.reviewedLabel(
+                        fmtDateTime(detailApp.reviewedAt)
+                      )}
                     </p>
                   ) : null}
                   {detailApp.approvedAt ? (
                     <p className="text-emerald-700">
-                      Approved: {formatDateTime(detailApp.approvedAt)}
+                      {t.admissions.approvedAtLabel(
+                        fmtDateTime(detailApp.approvedAt)
+                      )}
                     </p>
                   ) : null}
                   {detailApp.rejectedAt ? (
                     <p className="text-rose-700">
-                      Rejected: {formatDateTime(detailApp.rejectedAt)}
+                      {t.admissions.rejectedAtLabel(
+                        fmtDateTime(detailApp.rejectedAt)
+                      )}
                     </p>
                   ) : null}
                   {detailApp.admittedAt ? (
                     <p className="text-emerald-800 font-medium">
-                      Admitted: {formatDateTime(detailApp.admittedAt)} (
-                      {detailApp.convertedStudent?.studentCode})
+                      {t.admissions.admittedAtLabel(
+                        fmtDateTime(detailApp.admittedAt)
+                      )}{" "}
+                      ({detailApp.convertedStudent?.studentCode})
                     </p>
                   ) : null}
                   {detailApp.decisionNotes ? (
                     <p className="pt-1 text-slate-600">
-                      <strong>Notes:</strong> {detailApp.decisionNotes}
+                      <strong>{t.admissions.reviewNotes}:</strong>{" "}
+                      {detailApp.decisionNotes}
                     </p>
                   ) : null}
                 </div>
@@ -1340,7 +1442,7 @@ export default function AdmissionsPage() {
             ) : null}
             <DialogFooter>
               <Button variant="outline" onClick={() => setDetailApp(null)}>
-                Close
+                {t.common.close}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1355,7 +1457,7 @@ export default function AdmissionsPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Review Application</DialogTitle>
+              <DialogTitle>{t.admissions.reviewTitle}</DialogTitle>
               <DialogDescription>
                 {reviewTarget
                   ? `${reviewTarget.applicationRef} — ${reviewTarget.applicantName} (${reviewTarget.course.name})`
@@ -1365,7 +1467,7 @@ export default function AdmissionsPage() {
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Decision *
+                  {t.admissions.decisionLabel}
                 </label>
                 <select
                   value={reviewDecision}
@@ -1376,31 +1478,33 @@ export default function AdmissionsPage() {
                   }
                   className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                 >
-                  <option value="UNDER_REVIEW">Under Review</option>
-                  <option value="APPROVED">Approve Application</option>
-                  <option value="REJECTED">Reject Application</option>
+                  <option value="UNDER_REVIEW">
+                    {statusLabel("UNDER_REVIEW")}
+                  </option>
+                  <option value="APPROVED">{t.admissions.approveOption}</option>
+                  <option value="REJECTED">{t.admissions.rejectOption}</option>
                 </select>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Decision Notes
+                  {t.admissions.reviewNotes}
                 </label>
                 <Input
                   value={reviewNotes}
                   onChange={(e) => setReviewNotes(e.target.value)}
-                  placeholder="Optional verification or rejection notes"
+                  placeholder={t.admissions.reviewNotesPlaceholder}
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setReviewTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={reviewing}
                 onClick={() => void handleReviewSubmit()}
               >
-                {reviewing ? "Saving..." : "Save Decision"}
+                {reviewing ? t.common.saving : t.admissions.saveDecision}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1415,10 +1519,13 @@ export default function AdmissionsPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Enroll Approved Applicant</DialogTitle>
+              <DialogTitle>{t.admissions.enrollTitle}</DialogTitle>
               <DialogDescription>
                 {enrollTarget
-                  ? `Creates a Student record for ${enrollTarget.applicantName} (${enrollTarget.applicationRef}) and assigns batch enrollment.`
+                  ? t.admissions.enrollDesc(
+                      enrollTarget.applicantName,
+                      enrollTarget.applicationRef
+                    )
                   : ""}
               </DialogDescription>
             </DialogHeader>
@@ -1426,7 +1533,7 @@ export default function AdmissionsPage() {
               <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Primary Course
+                    {t.admissions.primaryCourse}
                   </label>
                   <select
                     value={enrollCourseId}
@@ -1443,7 +1550,7 @@ export default function AdmissionsPage() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-700">
-                    Assign Batch(es)
+                    {t.admissions.assignBatchesLabel}
                   </label>
                   <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 p-3">
                     {batches.map((b) => (
@@ -1469,7 +1576,10 @@ export default function AdmissionsPage() {
                           </span>
                         </span>
                         <Badge variant="outline">
-                          {b._count.studentBatches}/{b.maxCapacity}
+                          {t.admissions.seatsUsedBadge(
+                            fmtNumber(b._count.studentBatches),
+                            fmtNumber(b.maxCapacity)
+                          )}
                         </Badge>
                       </label>
                     ))}
@@ -1485,17 +1595,18 @@ export default function AdmissionsPage() {
                   />
                   <span>
                     <strong className="block text-slate-900">
-                      Generate Initial Admission + Monthly Fee Bill
+                      {t.admissions.createFeeBillLabel}
                     </strong>
                     <span className="text-slate-500">
-                      Creates an UNPAID FeeRecord (
-                      {formatCurrency(
-                        (courses.find((c) => c.id === enrollCourseId)
-                          ?.admissionFee ?? enrollTarget.course.admissionFee) +
+                      {t.admissions.feeBillHelper(
+                        fmtCurrency(
                           (courses.find((c) => c.id === enrollCourseId)
-                            ?.monthlyFee ?? enrollTarget.course.monthlyFee)
+                            ?.admissionFee ??
+                            enrollTarget.course.admissionFee) +
+                            (courses.find((c) => c.id === enrollCourseId)
+                              ?.monthlyFee ?? enrollTarget.course.monthlyFee)
+                        )
                       )}
-                      ) in the Fee Ledger.
                     </span>
                   </span>
                 </label>
@@ -1503,13 +1614,15 @@ export default function AdmissionsPage() {
             ) : null}
             <DialogFooter>
               <Button variant="outline" onClick={() => setEnrollTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={enrolling}
                 onClick={() => void handleEnrollSubmit()}
               >
-                {enrolling ? "Enrolling..." : "Confirm Enrollment"}
+                {enrolling
+                  ? t.admissions.enrollingBtn
+                  : t.admissions.confirmEnrollment}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1523,13 +1636,17 @@ export default function AdmissionsPage() {
               setArchiveApp(null);
             }
           }}
-          title={archiveInq ? "Archive Enquiry?" : "Archive Application?"}
+          title={
+            archiveInq
+              ? t.admissions.archiveEnquiryTitle
+              : t.admissions.archiveAppTitle
+          }
           description={
             archiveInq
-              ? `Archive admission enquiry for ${archiveInq.applicantName}?`
-              : `Archive admission application ${archiveApp?.applicationRef}?`
+              ? t.admissions.archiveEnquiryDesc(archiveInq.applicantName)
+              : t.admissions.archiveAppDesc(archiveApp?.applicationRef ?? "")
           }
-          confirmLabel="Archive"
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchiveConfirm}

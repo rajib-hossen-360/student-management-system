@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DashboardSkeleton } from "@/components/shared/state-views";
 import { useAuth } from "@/lib/auth-context";
-import { getDefaultRouteForRole, ROLE_LABELS } from "@/lib/rbac";
+import { getDefaultRouteForRole } from "@/lib/rbac";
+import { useLanguage } from "@/providers/language-provider";
 import type { UserRole } from "@/types";
 
 interface RoleGuardProps {
@@ -17,6 +18,7 @@ interface RoleGuardProps {
 
 export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
   const { user, isLoading } = useAuth();
+  const { t, roleLabel } = useLanguage();
   const router = useRouter();
 
   useEffect(() => {
@@ -47,17 +49,18 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
               <ShieldAlert className="h-6 w-6" />
             </div>
             <h1 className="mt-4 text-lg font-semibold text-slate-900">
-              Access Restricted (403)
+              {t.roleGuard.restrictedTitle}
             </h1>
             <p className="mt-2 text-sm text-slate-600">
-              Your current role (<strong>{ROLE_LABELS[user.role]}</strong>) does
-              not have permission to view this page.
+              {t.roleGuard.restrictedPrefix}
+              <strong>{roleLabel(user.role)}</strong>
+              {t.roleGuard.restrictedSuffix}
             </p>
             <Button
               className="mt-6"
               onClick={() => router.replace(homeRoute)}
             >
-              Return to My Dashboard
+              {t.roleGuard.returnDashboard}
             </Button>
           </CardContent>
         </Card>

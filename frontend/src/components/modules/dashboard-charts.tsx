@@ -18,29 +18,33 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/state-views";
-import { formatCurrency } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { AttendanceChartPoint, RevenueChartPoint } from "@/types";
 
 export function AttendanceOverviewChart({
   data,
-  title = "Attendance Overview",
-  description = "Present, late, and absent counts across recent class sessions",
+  title,
+  description,
 }: {
   data: AttendanceChartPoint[];
   title?: string;
   description?: string;
 }) {
+  const { t } = useLanguage();
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
+        <CardTitle>{title ?? t.dashboard.attendanceOverview}</CardTitle>
+        <CardDescription>
+          {description ?? t.dashboard.attendanceOverviewDesc}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {data.length === 0 ? (
           <EmptyState
-            title="No attendance records yet"
-            description="Attendance trends will appear once daily sessions are recorded."
+            title={t.dashboard.noAttendanceRecordsTitle}
+            description={t.dashboard.noAttendanceRecordsDesc}
           />
         ) : (
           <div className="h-72 w-full">
@@ -71,21 +75,21 @@ export function AttendanceOverviewChart({
                 <Legend wrapperStyle={{ fontSize: "12px" }} />
                 <Bar
                   dataKey="present"
-                  name="Present"
+                  name={t.dashboard.chartPresent}
                   stackId="att"
                   fill="#10b981"
                   radius={[0, 0, 0, 0]}
                 />
                 <Bar
                   dataKey="late"
-                  name="Late"
+                  name={t.dashboard.chartLate}
                   stackId="att"
                   fill="#f59e0b"
                   radius={[0, 0, 0, 0]}
                 />
                 <Bar
                   dataKey="absent"
-                  name="Absent"
+                  name={t.dashboard.chartAbsent}
                   stackId="att"
                   fill="#f43f5e"
                   radius={[4, 4, 0, 0]}
@@ -104,19 +108,21 @@ export function RevenueOverviewChart({
 }: {
   data: RevenueChartPoint[];
 }) {
+  const { t, fmtCurrency, fmtNumber } = useLanguage();
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Monthly Revenue Overview</CardTitle>
+        <CardTitle>{t.dashboard.monthlyRevenueOverview}</CardTitle>
         <CardDescription>
-          Course fee billing, collected payments, and remaining dues
+          {t.dashboard.monthlyRevenueOverviewDesc}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {data.length === 0 ? (
           <EmptyState
-            title="No fee records yet"
-            description="Monthly billing and collection metrics will appear once fees are generated."
+            title={t.dashboard.noFeeRecordsTitle}
+            description={t.dashboard.noFeeRecordsDesc}
           />
         ) : (
           <div className="h-72 w-full">
@@ -136,10 +142,12 @@ export function RevenueOverviewChart({
                   tick={{ fontSize: 12, fill: "#64748b" }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v: number) => `৳${Math.round(v / 1000)}k`}
+                  tickFormatter={(v: number) =>
+                    `৳${fmtNumber(Math.round(v / 1000))}k`
+                  }
                 />
                 <Tooltip
-                  formatter={(value: number) => formatCurrency(Number(value))}
+                  formatter={(value: number) => fmtCurrency(Number(value))}
                   contentStyle={{
                     borderRadius: "10px",
                     border: "1px solid #e2e8f0",
@@ -149,20 +157,20 @@ export function RevenueOverviewChart({
                 <Legend wrapperStyle={{ fontSize: "12px" }} />
                 <Bar
                   dataKey="billed"
-                  name="Net Billed"
+                  name={t.dashboard.chartNetBilled}
                   fill="#6366f1"
                   radius={[4, 4, 0, 0]}
                 />
                 <Bar
                   dataKey="collected"
-                  name="Collected"
+                  name={t.dashboard.chartCollected}
                   fill="#10b981"
                   radius={[4, 4, 0, 0]}
                 />
                 <Bar
                   dataKey="due"
-                  name="Outstanding Due"
-                  fill="#f59e0b"
+                  name={t.dashboard.chartDue}
+                  fill="#f43f5e"
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>

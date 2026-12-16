@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -24,36 +24,67 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useLanguage } from "@/providers/language-provider";
 import type { InstitutionSettings } from "@/types/phase4";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(2, "Institution name is required").max(120),
-  tagline: z.string().trim().max(240).optional(),
-  phone: z.string().trim().max(40).optional(),
-  email: z.string().trim().email("Invalid email").or(z.literal("")),
-  address: z.string().trim().max(255).optional(),
-  logoText: z.string().trim().max(10).optional(),
-  logoUrl: z.string().trim().max(300).optional(),
-  establishedYear: z.coerce.number().int().min(1900).max(2100),
-  academicSession: z.string().trim().max(40).optional(),
-  defaultFeeDueDay: z.coerce.number().int().min(1).max(28),
-  receiptPrefix: z.string().trim().max(16).optional(),
-  officeHours: z.string().trim().max(120).optional(),
-  heroHeadline: z.string().trim().max(240).optional(),
-  heroSubheadline: z.string().trim().max(500).optional(),
-  facebook: z.string().trim().max(255).optional(),
-  youtube: z.string().trim().max(255).optional(),
-});
-
-type SettingsFormValues = z.infer<typeof settingsSchema>;
+interface SettingsFormValues {
+  name: string;
+  tagline?: string;
+  phone?: string;
+  email: string;
+  address?: string;
+  logoText?: string;
+  logoUrl?: string;
+  establishedYear: number;
+  academicSession?: string;
+  defaultFeeDueDay: number;
+  receiptPrefix?: string;
+  officeHours?: string;
+  heroHeadline?: string;
+  heroSubheadline?: string;
+  facebook?: string;
+  youtube?: string;
+}
 
 export default function SettingsPage() {
   const { user, token, refreshUser } = useAuth();
+  const { t, apiErrorMessage } = useLanguage();
   const [tenant, setTenant] = useState<InstitutionSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const settingsSchema = useMemo(
+    () =>
+      z.object({
+        name: z
+          .string()
+          .trim()
+          .min(2, t.common.validation.required)
+          .max(120, t.common.validation.maxChars(120)),
+        tagline: z.string().trim().max(240).optional(),
+        phone: z.string().trim().max(40).optional(),
+        email: z
+          .string()
+          .trim()
+          .email(t.common.validation.invalidEmail)
+          .or(z.literal("")),
+        address: z.string().trim().max(255).optional(),
+        logoText: z.string().trim().max(10).optional(),
+        logoUrl: z.string().trim().max(300).optional(),
+        establishedYear: z.coerce.number().int().min(1900).max(2100),
+        academicSession: z.string().trim().max(40).optional(),
+        defaultFeeDueDay: z.coerce.number().int().min(1).max(28),
+        receiptPrefix: z.string().trim().max(16).optional(),
+        officeHours: z.string().trim().max(120).optional(),
+        heroHeadline: z.string().trim().max(240).optional(),
+        heroSubheadline: z.string().trim().max(500).optional(),
+        facebook: z.string().trim().max(255).optional(),
+        youtube: z.string().trim().max(255).optional(),
+      }),
+    [t]
+  );
 
   const form = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
@@ -106,13 +137,11 @@ export default function SettingsPage() {
         youtube: d.websiteConfig?.socialLinks?.youtube ?? "",
       });
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load settings"
-      );
+      setError(apiErrorMessage(err, t.settings.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user?.role, form]);
+  }, [token, user?.role, form, apiErrorMessage, t.settings.loadFailed]);
 
   useEffect(() => {
     void loadSettings();
@@ -147,13 +176,11 @@ export default function SettingsPage() {
           },
         }),
       });
-      toast.success("Institution settings saved");
+      toast.success(t.settings.savedToast);
       await refreshUser();
       await loadSettings();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save settings"
-      );
+      toast.error(apiErrorMessage(err, t.settings.saveFailed));
     }
   }
 
@@ -167,8 +194,8 @@ export default function SettingsPage() {
         ) : tenant ? (
           <div className="space-y-6">
             <PageHeader
-              title="Institution Settings"
-              description="Manage coaching center branding, contact information, academic defaults, and fee billing settings."
+              title={t.settings.pageTitle}
+              description={t.settings.pageDesc}
               actions={
                 <div className="flex items-center gap-2">
                   <StatusBadge status={tenant.subscriptionPlan} />
@@ -183,35 +210,38 @@ export default function SettingsPage() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <Building2 className="h-4 w-4 text-indigo-600" />
-                      Institution & Contact Profile
+                      {t.settings.profileCardTitle}
                     </CardTitle>
-                    <CardDescription>
-                      Shown on official receipts and public portal pages
-                    </CardDescription>
+                    <CardDescription>{t.settings.profileCardDesc}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-700">
-                        Institution Name *
+                        {t.settings.institutionName}
                       </label>
                       <Input {...form.register("name")} />
+                      {form.formState.errors.name ? (
+                        <p className="text-xs text-rose-600">
+                          {form.formState.errors.name.message}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-700">
-                        Tagline
+                        {t.settings.tagline}
                       </label>
                       <Input {...form.register("tagline")} />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Logo Short Badge
+                          {t.settings.logoShortBadge}
                         </label>
                         <Input {...form.register("logoText")} maxLength={10} />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Logo Image URL (Optional)
+                          {t.settings.logoUrlOptional}
                         </label>
                         <Input {...form.register("logoUrl")} />
                       </div>
@@ -219,20 +249,25 @@ export default function SettingsPage() {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Contact Phone
+                          {t.settings.contactPhone}
                         </label>
                         <Input {...form.register("phone")} />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Contact Email
+                          {t.settings.contactEmail}
                         </label>
                         <Input type="email" {...form.register("email")} />
+                        {form.formState.errors.email ? (
+                          <p className="text-xs text-rose-600">
+                            {form.formState.errors.email.message}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-700">
-                        Campus Address
+                        {t.settings.campusAddress}
                       </label>
                       <Input {...form.register("address")} />
                     </div>
@@ -241,22 +276,20 @@ export default function SettingsPage() {
 
                 <Card>
                   <CardHeader>
-                    <CardTitle>Academic, Fee & Website Configuration</CardTitle>
-                    <CardDescription>
-                      Default billing cycle and public website copy
-                    </CardDescription>
+                    <CardTitle>{t.settings.configCardTitle}</CardTitle>
+                    <CardDescription>{t.settings.configCardDesc}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Academic Session
+                          {t.settings.academicSession}
                         </label>
                         <Input {...form.register("academicSession")} />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Established Year
+                          {t.settings.establishedYear}
                         </label>
                         <Input
                           type="number"
@@ -267,7 +300,7 @@ export default function SettingsPage() {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Default Monthly Due Day (1–28)
+                          {t.settings.defaultFeeDueDay}
                         </label>
                         <Input
                           type="number"
@@ -276,33 +309,33 @@ export default function SettingsPage() {
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Receipt Prefix
+                          {t.settings.receiptPrefix}
                         </label>
                         <Input {...form.register("receiptPrefix")} />
                       </div>
                     </div>
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-700">
-                        Office Hours
+                        {t.settings.officeHours}
                       </label>
                       <Input {...form.register("officeHours")} />
                     </div>
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-700">
-                        Website Hero Headline
+                        {t.settings.heroHeadline}
                       </label>
                       <Input {...form.register("heroHeadline")} />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Facebook Page URL
+                          {t.settings.facebookUrl}
                         </label>
                         <Input {...form.register("facebook")} />
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          YouTube Channel URL
+                          {t.settings.youtubeUrl}
                         </label>
                         <Input {...form.register("youtube")} />
                       </div>
@@ -315,8 +348,8 @@ export default function SettingsPage() {
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   <Save className="h-4 w-4" />
                   {form.formState.isSubmitting
-                    ? "Saving Settings..."
-                    : "Save Institution Settings"}
+                    ? t.settings.savingSettings
+                    : t.settings.saveSettings}
                 </Button>
               </div>
             </form>
@@ -325,16 +358,16 @@ export default function SettingsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Info className="h-4 w-4 text-indigo-600" />
-                  Planned Commercial SaaS Capabilities (Not Active in Demo)
+                  {t.settings.plannedCardTitle}
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2 lg:grid-cols-3">
-                <p>• Automated SMS & WhatsApp guardian alerts</p>
-                <p>• Online bKash/Nagad/SSLCommerz payment gateway</p>
-                <p>• Online MCQ exam engine & question bank</p>
-                <p>• Multi-branch campus management</p>
-                <p>• Recorded video LMS portal</p>
-                <p>• Custom domain SSL provisioning</p>
+                <p>{t.settings.planned1}</p>
+                <p>{t.settings.planned2}</p>
+                <p>{t.settings.planned3}</p>
+                <p>{t.settings.planned4}</p>
+                <p>{t.settings.planned5}</p>
+                <p>{t.settings.planned6}</p>
               </CardContent>
             </Card>
           </div>

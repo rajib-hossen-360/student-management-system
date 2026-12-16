@@ -49,17 +49,22 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import {
-  formatActionLabel,
-  formatDate,
-  formatDateTime,
-} from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { PlatformOverviewResponse } from "@/types";
 
 export default function PlatformOverviewPage() {
   const { user, token } = useAuth();
+  const {
+    t,
+    fmtNumber,
+    fmtDate,
+    fmtDateTime,
+    actionLabel,
+    statusLabel,
+    apiErrorMessage,
+  } = useLanguage();
   const [data, setData] = useState<PlatformOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,15 +84,11 @@ export default function PlatformOverviewPage() {
       );
       setData(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load platform analytics"
-      );
+      setError(apiErrorMessage(err, t.platform.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user?.role]);
+  }, [token, user?.role, apiErrorMessage, t.platform.loadFailed]);
 
   useEffect(() => {
     void fetchOverview();
@@ -103,18 +104,15 @@ export default function PlatformOverviewPage() {
         body: JSON.stringify({ isActive: !toggleTarget.isActive }),
       });
       toast.success(
-        `${toggleTarget.name} has been ${
-          toggleTarget.isActive ? "deactivated" : "activated"
-        }`
+        t.platform.updateStatusSuccess(
+          toggleTarget.name,
+          toggleTarget.isActive
+        )
       );
       setToggleTarget(null);
       await fetchOverview();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to update tenant status"
-      );
+      toast.error(apiErrorMessage(err, t.platform.updateStatusFailed));
     } finally {
       setToggling(false);
     }
@@ -130,55 +128,57 @@ export default function PlatformOverviewPage() {
         ) : data ? (
           <div className="space-y-6">
             <PageHeader
-              title="Platform Super Admin Overview"
-              description="Multi-tenant coaching center directory, subscription breakdown, and platform-level capacity analytics."
+              title={t.platform.overviewTitle}
+              description={t.platform.overviewDesc}
               actions={
                 <Button variant="outline" asChild>
-                  <Link href="/platform/tenants">Manage All Tenants</Link>
+                  <Link href="/platform/tenants">
+                    {t.platform.manageAllTenants}
+                  </Link>
                 </Button>
               }
             />
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               <StatCard
-                title="Total Centers"
-                value={data.summary.totalCoachingCenters}
-                subtitle="Registered tenants"
+                title={t.platform.totalCenters}
+                value={fmtNumber(data.summary.totalCoachingCenters)}
+                subtitle={t.platform.registeredTenants}
                 icon={Building2}
                 tone="indigo"
               />
               <StatCard
-                title="Active Centers"
-                value={data.summary.activeCoachingCenters}
-                subtitle="Operational workspaces"
+                title={t.platform.activeCenters}
+                value={fmtNumber(data.summary.activeCoachingCenters)}
+                subtitle={t.platform.operationalWorkspaces}
                 icon={CheckCircle2}
                 tone="emerald"
               />
               <StatCard
-                title="Inactive Centers"
-                value={data.summary.inactiveCoachingCenters}
-                subtitle="Suspended workspaces"
+                title={t.platform.inactiveCenters}
+                value={fmtNumber(data.summary.inactiveCoachingCenters)}
+                subtitle={t.platform.suspendedWorkspaces}
                 icon={XCircle}
                 tone="rose"
               />
               <StatCard
-                title="Platform Students"
-                value={data.summary.totalManagedStudents}
-                subtitle="Aggregate capacity"
+                title={t.platform.platformStudents}
+                value={fmtNumber(data.summary.totalManagedStudents)}
+                subtitle={t.platform.aggregateCapacity}
                 icon={Users}
                 tone="indigo"
               />
               <StatCard
-                title="Platform Teachers"
-                value={data.summary.totalManagedTeachers}
-                subtitle="Aggregate faculty"
+                title={t.platform.platformTeachers}
+                value={fmtNumber(data.summary.totalManagedTeachers)}
+                subtitle={t.platform.aggregateFaculty}
                 icon={GraduationCap}
                 tone="amber"
               />
               <StatCard
-                title="Platform Batches"
-                value={data.summary.totalManagedBatches}
-                subtitle="Active cohorts"
+                title={t.platform.platformBatches}
+                value={fmtNumber(data.summary.totalManagedBatches)}
+                subtitle={t.platform.activeCohorts}
                 icon={Layers}
                 tone="slate"
               />
@@ -187,21 +187,22 @@ export default function PlatformOverviewPage() {
             <div className="grid gap-6 lg:grid-cols-12">
               <Card className="lg:col-span-5">
                 <CardHeader>
-                  <CardTitle>Subscription Plan Overview</CardTitle>
-                  <CardDescription>
-                    Distribution of coaching centers across SaaS packages
-                  </CardDescription>
+                  <CardTitle>{t.platform.planOverviewTitle}</CardTitle>
+                  <CardDescription>{t.platform.planOverviewDesc}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
-                        data={data.subscriptionBreakdown}
+                        data={data.subscriptionBreakdown.map((item) => ({
+                          ...item,
+                          planLabel: statusLabel(item.plan),
+                        }))}
                         margin={{ top: 8, right: 12, left: -18, bottom: 0 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                         <XAxis
-                          dataKey="plan"
+                          dataKey="planLabel"
                           tick={{ fontSize: 12, fill: "#64748b" }}
                           axisLine={false}
                           tickLine={false}
@@ -215,7 +216,7 @@ export default function PlatformOverviewPage() {
                         <Tooltip />
                         <Bar
                           dataKey="count"
-                          name="Coaching Centers"
+                          name={t.platform.coachingCentersSeries}
                           fill="#6366f1"
                           radius={[6, 6, 0, 0]}
                         />
@@ -229,17 +230,15 @@ export default function PlatformOverviewPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Activity className="h-4 w-4 text-indigo-600" />
-                    Platform Activity Log
+                    {t.platform.activityLogTitle}
                   </CardTitle>
-                  <CardDescription>
-                    Tenant provisioning, activation changes, and platform events
-                  </CardDescription>
+                  <CardDescription>{t.platform.activityLogDesc}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {data.recentActivities.length === 0 ? (
                     <EmptyState
-                      title="No platform events yet"
-                      description="Platform audit events will appear here."
+                      title={t.platform.noEvents}
+                      description={t.platform.noEventsDesc}
                     />
                   ) : (
                     <div className="divide-y divide-slate-100">
@@ -250,15 +249,15 @@ export default function PlatformOverviewPage() {
                         >
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-slate-900">
-                              {formatActionLabel(act.action)}
+                              {actionLabel(act.action)}
                             </p>
                             <p className="text-xs text-slate-500">
                               {act.entityType} •{" "}
-                              {act.user?.name ?? "System"}
+                              {act.user?.name ?? t.brand.systemActor}
                             </p>
                           </div>
                           <span className="shrink-0 text-xs text-slate-400">
-                            {formatDateTime(act.createdAt)}
+                            {fmtDateTime(act.createdAt)}
                           </span>
                         </div>
                       ))}
@@ -271,24 +270,23 @@ export default function PlatformOverviewPage() {
             <Card className="overflow-hidden">
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
-                  <CardTitle>Coaching Center Tenants</CardTitle>
-                  <CardDescription>
-                    Privacy-preserving platform view (no private student PII
-                    exposed)
-                  </CardDescription>
+                  <CardTitle>{t.platform.tenantsTableTitle}</CardTitle>
+                  <CardDescription>{t.platform.tenantsTableDesc}</CardDescription>
                 </div>
               </CardHeader>
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>Institution</TableHead>
-                    <TableHead>Plan</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Students</TableHead>
-                    <TableHead>Teachers</TableHead>
-                    <TableHead>Batches</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>{t.platform.institution}</TableHead>
+                    <TableHead>{t.platform.plan}</TableHead>
+                    <TableHead>{t.common.status}</TableHead>
+                    <TableHead>{t.platform.students}</TableHead>
+                    <TableHead>{t.platform.teachers}</TableHead>
+                    <TableHead>{t.platform.batches}</TableHead>
+                    <TableHead>{t.platform.created}</TableHead>
+                    <TableHead className="text-right">
+                      {t.common.actions}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -312,10 +310,10 @@ export default function PlatformOverviewPage() {
                           status={tenant.isActive ? "ACTIVE" : "INACTIVE"}
                         />
                       </TableCell>
-                      <TableCell>{tenant.counts.students}</TableCell>
-                      <TableCell>{tenant.counts.teachers}</TableCell>
-                      <TableCell>{tenant.counts.batches}</TableCell>
-                      <TableCell>{formatDate(tenant.createdAt)}</TableCell>
+                      <TableCell>{fmtNumber(tenant.counts.students)}</TableCell>
+                      <TableCell>{fmtNumber(tenant.counts.teachers)}</TableCell>
+                      <TableCell>{fmtNumber(tenant.counts.batches)}</TableCell>
+                      <TableCell>{fmtDate(tenant.createdAt)}</TableCell>
                       <TableCell className="text-right">
                         <Button
                           size="sm"
@@ -323,7 +321,9 @@ export default function PlatformOverviewPage() {
                           onClick={() => setToggleTarget(tenant)}
                         >
                           <Power className="h-3.5 w-3.5" />
-                          {tenant.isActive ? "Deactivate" : "Activate"}
+                          {tenant.isActive
+                            ? t.platform.deactivate
+                            : t.platform.activate}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -341,15 +341,19 @@ export default function PlatformOverviewPage() {
           }}
           title={
             toggleTarget?.isActive
-              ? "Deactivate Coaching Center?"
-              : "Activate Coaching Center?"
+              ? t.platform.deactivateConfirmTitle
+              : t.platform.activateConfirmTitle
           }
           description={
             toggleTarget?.isActive
-              ? `Deactivating ${toggleTarget?.name} will immediately block all staff, teacher, student, and guardian logins for this workspace.`
-              : `Activating ${toggleTarget?.name} will restore workspace access for all assigned users.`
+              ? t.platform.deactivateConfirmDesc(toggleTarget.name)
+              : t.platform.activateConfirmDesc(toggleTarget?.name ?? "")
           }
-          confirmLabel={toggleTarget?.isActive ? "Deactivate" : "Activate"}
+          confirmLabel={
+            toggleTarget?.isActive
+              ? t.platform.deactivate
+              : t.platform.activate
+          }
           variant={toggleTarget?.isActive ? "destructive" : "default"}
           isPending={toggling}
           onConfirm={handleConfirmToggle}

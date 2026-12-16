@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useLanguage } from "@/providers/language-provider";
 import type { UserRole } from "@/types";
 
 export function ModuleShellPage({
@@ -21,6 +22,8 @@ export function ModuleShellPage({
   phaseLabel: string;
   allowedRoles: UserRole[];
 }) {
+  const { t } = useLanguage();
+
   return (
     <RoleGuard allowedRoles={allowedRoles}>
       <AppShell>
@@ -36,15 +39,13 @@ export function ModuleShellPage({
                 <Layers className="h-6 w-6" />
               </div>
               <h2 className="mt-4 text-base font-semibold text-slate-900">
-                {title} — Scheduled for {phaseLabel}
+                {title} — {t.moduleShell.scheduledPrefix} {phaseLabel}
               </h2>
               <p className="mt-1.5 max-w-md text-sm text-slate-500">
-                Role-based access control and navigation routing are active for
-                this module. Full interactive CRUD and workflows will be built
-                in {phaseLabel}.
+                {t.moduleShell.placeholderBody}
               </p>
               <Button variant="outline" className="mt-5" asChild>
-                <Link href="/dashboard">Back to Dashboard</Link>
+                <Link href="/dashboard">{t.common.backToDashboard}</Link>
               </Button>
             </CardContent>
           </Card>

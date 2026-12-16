@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useLanguage } from "@/providers/language-provider";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -26,11 +27,13 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Confirm",
+  confirmLabel,
   variant = "default",
   isPending = false,
   onConfirm,
 }: ConfirmDialogProps) {
+  const { t } = useLanguage();
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -45,7 +48,7 @@ export function ConfirmDialog({
             disabled={isPending}
             onClick={() => onOpenChange(false)}
           >
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button
             type="button"
@@ -53,7 +56,9 @@ export function ConfirmDialog({
             disabled={isPending}
             onClick={() => void onConfirm()}
           >
-            {isPending ? "Processing..." : confirmLabel}
+            {isPending
+              ? t.common.processing
+              : (confirmLabel ?? t.common.confirm)}
           </Button>
         </DialogFooter>
       </DialogContent>

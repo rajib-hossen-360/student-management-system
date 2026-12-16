@@ -4,7 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, Plus, Save, Trash2, UserMinus, UserPlus } from "lucide-react";
+import {
+  ArrowLeft,
+  Plus,
+  Save,
+  Trash2,
+  UserMinus,
+  UserPlus,
+} from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { RoleGuard } from "@/components/layout/role-guard";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -40,9 +47,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type {
   BatchDetail,
   RoutineEntryItem,
@@ -63,6 +70,7 @@ const DAYS: RoutineEntryItem["dayOfWeek"][] = [
 export default function BatchDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { user, token } = useAuth();
+  const { t, fmtDate, fmtNumber, dayLabel, apiErrorMessage } = useLanguage();
   const canEdit =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
 
@@ -105,7 +113,9 @@ export default function BatchDetailPage() {
           ? apiFetch<TeacherItem[]>("/teachers?limit=100", { token })
           : Promise.resolve({ data: [] as TeacherItem[] }),
         canEdit
-          ? apiFetch<StudentItem[]>("/students?limit=200&status=ACTIVE", { token })
+          ? apiFetch<StudentItem[]>("/students?limit=200&status=ACTIVE", {
+              token,
+            })
           : Promise.resolve({ data: [] as StudentItem[] }),
       ]);
       setBatch(bRes.data);
@@ -122,13 +132,11 @@ export default function BatchDetailPage() {
         }))
       );
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load batch"
-      );
+      setError(apiErrorMessage(err, t.batches.loadDetailFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, id, canEdit]);
+  }, [token, id, user, canEdit, apiErrorMessage, t.batches.loadDetailFailed]);
 
   useEffect(() => {
     void loadBatch();
@@ -162,11 +170,11 @@ export default function BatchDetailPage() {
     if (!token || !batch) return;
     for (const r of routineDraft) {
       if (!r.subject.trim()) {
-        toast.error("Every routine slot must have a subject");
+        toast.error(t.batches.slotNeedSubject);
         return;
       }
       if (r.startTime >= r.endTime) {
-        toast.error(`Invalid time slot on ${r.dayOfWeek}`);
+        toast.error(t.batches.invalidTimeSlot(dayLabel(r.dayOfWeek)));
         return;
       }
     }
@@ -186,12 +194,10 @@ export default function BatchDetailPage() {
           })),
         }),
       });
-      toast.success("Class routine saved");
+      toast.success(t.batches.routineSaved);
       await loadBatch();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Routine conflict detected"
-      );
+      toast.error(apiErrorMessage(err, t.batches.routineSaveFailed));
     } finally {
       setSavingRoutine(false);
     }
@@ -209,14 +215,14 @@ export default function BatchDetailPage() {
           body: JSON.stringify({ studentIds: selectedStudentIds }),
         }
       );
-      toast.success(`Assigned ${res.data.assignedCount} student(s)`);
+      toast.success(
+        t.batches.assignedStudentsToast(fmtNumber(res.data.assignedCount))
+      );
       setAssignOpen(false);
       setSelectedStudentIds([]);
       await loadBatch();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to assign students"
-      );
+      toast.error(apiErrorMessage(err, t.batches.assignFailed));
     } finally {
       setAssigning(false);
     }
@@ -231,13 +237,13 @@ export default function BatchDetailPage() {
         token,
         body: JSON.stringify({ status: "DROPPED" }),
       });
-      toast.success(`Removed ${removeTarget.fullName} from ${batch.name}`);
+      toast.success(
+        t.batches.removedStudentToast(removeTarget.fullName, batch.name)
+      );
       setRemoveTarget(null);
       await loadBatch();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to remove student"
-      );
+      toast.error(apiErrorMessage(err, t.batches.removeFailed));
     } finally {
       setRemoving(false);
     }
@@ -266,7 +272,7 @@ export default function BatchDetailPage() {
                 <Button variant="outline" asChild>
                   <Link href="/batches">
                     <ArrowLeft className="h-4 w-4" />
-                    All Batches
+                    {t.batches.allBatches}
                   </Link>
                 </Button>
               }
@@ -275,27 +281,35 @@ export default function BatchDetailPage() {
             <div className="grid gap-4 md:grid-cols-3">
               <Card>
                 <CardHeader>
-                  <CardTitle>Batch Overview</CardTitle>
+                  <CardTitle>{t.batches.overviewTitle}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Status</span>
+                    <span className="text-slate-500">{t.common.status}</span>
                     <StatusBadge status={batch.status} />
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Lead Teacher</span>
+                    <span className="text-slate-500">
+                      {t.batches.leadTeacherLabel}
+                    </span>
                     <span className="font-medium">
-                      {batch.teacher?.fullName || "Unassigned"}
+                      {batch.teacher?.fullName || t.courses.unassigned}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Room</span>
-                    <span className="font-medium">{batch.room || "TBA"}</span>
+                    <span className="text-slate-500">
+                      {t.batches.roomLabel}
+                    </span>
+                    <span className="font-medium">
+                      {batch.room || t.common.tba}
+                    </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Start Date</span>
+                    <span className="text-slate-500">
+                      {t.batches.startDateLabel}
+                    </span>
                     <span className="font-medium">
-                      {formatDate(batch.startDate)}
+                      {fmtDate(batch.startDate)}
                     </span>
                   </div>
                 </CardContent>
@@ -303,10 +317,13 @@ export default function BatchDetailPage() {
 
               <Card className="md:col-span-2">
                 <CardHeader>
-                  <CardTitle>Capacity & Enrollment Tracking</CardTitle>
+                  <CardTitle>{t.batches.capacityTrackingTitle}</CardTitle>
                   <CardDescription>
-                    {batch._count.studentBatches} of {batch.maxCapacity} seats
-                    occupied
+                    {t.batches.activeEnrolledStudents}:{" "}
+                    {t.batches.seatsUsed(
+                      fmtNumber(batch._count.studentBatches),
+                      fmtNumber(batch.maxCapacity)
+                    )}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -326,31 +343,33 @@ export default function BatchDetailPage() {
                   </div>
                   <div className="flex flex-wrap gap-3 text-xs text-slate-600">
                     <span>
-                      Available Seats:{" "}
                       <strong>
-                        {Math.max(
-                          0,
-                          batch.maxCapacity - batch._count.studentBatches
+                        {t.batches.remainingSeats(
+                          fmtNumber(
+                            Math.max(
+                              0,
+                              batch.maxCapacity - batch._count.studentBatches
+                            )
+                          )
                         )}
                       </strong>
                     </span>
                     <span>•</span>
                     <span>
-                      Schedule: <strong>{batch.scheduleDays}</strong>
+                      {t.batches.scheduleLabel}:{" "}
+                      <strong>{batch.scheduleDays}</strong>
                     </span>
                   </div>
                 </CardContent>
               </Card>
             </div>
 
-            {/* Class Routine Management */}
             <Card>
               <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle>Class Routine</CardTitle>
+                  <CardTitle>{t.batches.classRoutineTitle}</CardTitle>
                   <CardDescription>
-                    Prevents intra-batch overlaps and cross-batch teacher
-                    conflicts
+                    {t.batches.classRoutineDesc}
                   </CardDescription>
                 </div>
                 {canEdit ? (
@@ -361,7 +380,7 @@ export default function BatchDetailPage() {
                       onClick={addRoutineRow}
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Add Slot
+                      {t.batches.addSlot}
                     </Button>
                     <Button
                       size="sm"
@@ -369,7 +388,9 @@ export default function BatchDetailPage() {
                       onClick={() => void handleSaveRoutine()}
                     >
                       <Save className="h-3.5 w-3.5" />
-                      {savingRoutine ? "Saving..." : "Save Routine"}
+                      {savingRoutine
+                        ? t.common.saving
+                        : t.batches.saveRoutine}
                     </Button>
                   </div>
                 ) : null}
@@ -377,8 +398,8 @@ export default function BatchDetailPage() {
               <CardContent>
                 {routineDraft.length === 0 ? (
                   <EmptyState
-                    title="No routine slots configured"
-                    description="Add weekly class schedule entries for this batch."
+                    title={t.batches.noRoutineTitle}
+                    description={t.batches.noRoutineDesc}
                   />
                 ) : canEdit ? (
                   <div className="space-y-3">
@@ -399,7 +420,7 @@ export default function BatchDetailPage() {
                         >
                           {DAYS.map((d) => (
                             <option key={d} value={d}>
-                              {d}
+                              {dayLabel(d)}
                             </option>
                           ))}
                         </select>
@@ -424,7 +445,7 @@ export default function BatchDetailPage() {
                           onChange={(e) =>
                             updateRow(idx, { subject: e.target.value })
                           }
-                          placeholder="Subject"
+                          placeholder={t.batches.subjectPlaceholder}
                           className="sm:col-span-2 text-xs"
                         />
                         <select
@@ -436,10 +457,10 @@ export default function BatchDetailPage() {
                           }
                           className="sm:col-span-2 h-9 rounded-md border border-slate-200 px-2 text-xs"
                         >
-                          <option value="">Any teacher</option>
-                          {teachers.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.fullName}
+                          <option value="">{t.batches.anyTeacher}</option>
+                          {teachers.map((tr) => (
+                            <option key={tr.id} value={tr.id}>
+                              {tr.fullName}
                             </option>
                           ))}
                         </select>
@@ -449,7 +470,7 @@ export default function BatchDetailPage() {
                             onChange={(e) =>
                               updateRow(idx, { room: e.target.value })
                             }
-                            placeholder="Room"
+                            placeholder={t.batches.roomPlaceholder}
                             className="text-xs"
                           />
                           <Button
@@ -469,18 +490,18 @@ export default function BatchDetailPage() {
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Day</TableHead>
-                        <TableHead>Time</TableHead>
-                        <TableHead>Subject</TableHead>
-                        <TableHead>Teacher</TableHead>
-                        <TableHead>Room</TableHead>
+                        <TableHead>{t.batches.colDay}</TableHead>
+                        <TableHead>{t.batches.colTime}</TableHead>
+                        <TableHead>{t.batches.colSubject}</TableHead>
+                        <TableHead>{t.batches.colTeacher}</TableHead>
+                        <TableHead>{t.batches.colRoom}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {batch.classRoutines.map((r, idx) => (
                         <TableRow key={r.id ?? idx}>
                           <TableCell className="font-medium">
-                            {r.dayOfWeek}
+                            {dayLabel(r.dayOfWeek)}
                           </TableCell>
                           <TableCell>
                             {r.startTime}–{r.endTime}
@@ -496,14 +517,18 @@ export default function BatchDetailPage() {
               </CardContent>
             </Card>
 
-            {/* Enrolled Students Roster (hidden from STUDENT role for classmate privacy) */}
             {user?.role !== "STUDENT" ? (
               <Card className="overflow-hidden">
                 <CardHeader className="flex flex-row items-center justify-between">
                   <div>
                     <CardTitle>
-                      Enrolled Students ({batch.studentBatches.length})
+                      {t.batches.enrolledRosterTitle(
+                        fmtNumber(batch.studentBatches.length)
+                      )}
                     </CardTitle>
+                    <CardDescription>
+                      {t.batches.enrolledRosterDesc}
+                    </CardDescription>
                   </div>
                   {canEdit ? (
                     <Button
@@ -512,27 +537,29 @@ export default function BatchDetailPage() {
                       disabled={availableStudents.length === 0}
                     >
                       <UserPlus className="h-3.5 w-3.5" />
-                      Assign Students
+                      {t.batches.assignStudents}
                     </Button>
                   ) : null}
                 </CardHeader>
                 {batch.studentBatches.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No students enrolled"
-                      description="Assign students to this batch to begin tracking attendance."
+                      title={t.batches.noRosterTitle}
+                      description={t.batches.noRosterDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Student</TableHead>
-                        <TableHead>Phone</TableHead>
-                        <TableHead>Guardian Phone</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>{t.batches.colStudent}</TableHead>
+                        <TableHead>{t.common.phone}</TableHead>
+                        <TableHead>{t.common.guardianPhone}</TableHead>
+                        <TableHead>{t.common.status}</TableHead>
                         {canEdit ? (
-                          <TableHead className="text-right">Action</TableHead>
+                          <TableHead className="text-right">
+                            {t.common.actions}
+                          </TableHead>
                         ) : null}
                       </TableRow>
                     </TableHeader>
@@ -568,7 +595,7 @@ export default function BatchDetailPage() {
                                 onClick={() => setRemoveTarget(sb.student)}
                               >
                                 <UserMinus className="h-3.5 w-3.5" />
-                                Remove
+                                {t.batches.remove}
                               </Button>
                             </TableCell>
                           ) : null}
@@ -585,15 +612,15 @@ export default function BatchDetailPage() {
         <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Assign Students to {batch?.name}</DialogTitle>
-              <DialogDescription>
-                Select active students to enroll in this batch.
-              </DialogDescription>
+              <DialogTitle>
+                {t.batches.assignModalTitle(batch?.name ?? "")}
+              </DialogTitle>
+              <DialogDescription>{t.batches.assignModalDesc}</DialogDescription>
             </DialogHeader>
             <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 p-3">
               {availableStudents.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  All active students are already enrolled in this batch.
+                  {t.batches.noEligibleStudents}
                 </p>
               ) : (
                 availableStudents.map((s) => (
@@ -627,15 +654,17 @@ export default function BatchDetailPage() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setAssignOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={assigning || selectedStudentIds.length === 0}
                 onClick={() => void handleAssignStudents()}
               >
                 {assigning
-                  ? "Assigning..."
-                  : `Assign (${selectedStudentIds.length})`}
+                  ? t.common.processing
+                  : t.batches.enrollSelected(
+                      fmtNumber(selectedStudentIds.length)
+                    )}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -646,9 +675,12 @@ export default function BatchDetailPage() {
           onOpenChange={(open) => {
             if (!open) setRemoveTarget(null);
           }}
-          title="Remove Student from Batch?"
-          description={`This sets ${removeTarget?.fullName} (${removeTarget?.studentCode})'s enrollment in ${batch?.name} to Dropped while preserving past attendance and billing records.`}
-          confirmLabel="Remove"
+          title={t.batches.removeConfirmTitle}
+          description={t.batches.removeConfirmDesc(
+            removeTarget?.fullName ?? "",
+            batch?.name ?? ""
+          )}
+          confirmLabel={t.batches.removeConfirmAction}
           variant="destructive"
           isPending={removing}
           onConfirm={handleRemoveStudent}

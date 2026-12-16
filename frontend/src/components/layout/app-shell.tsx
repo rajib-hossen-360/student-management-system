@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -30,6 +30,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { LanguageSwitcher } from "@/components/shared/language-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,10 +50,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { ApiClientError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getNavItemsForRole, ROLE_LABELS, type NavItem } from "@/lib/rbac";
+import { getNavItemsForRole, type NavItem } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/providers/language-provider";
 
 const ICONS: Record<NavItem["icon"], typeof LayoutDashboard> = {
   "layout-dashboard": LayoutDashboard,
@@ -69,23 +70,15 @@ const ICONS: Record<NavItem["icon"], typeof LayoutDashboard> = {
   settings: Settings,
 };
 
-const changePasswordSchema = z
-  .object({
-    currentPassword: z.string().min(1, "Current password is required"),
-    newPassword: z
-      .string()
-      .min(8, "New password must be at least 8 characters"),
-    confirmPassword: z.string().min(1, "Confirm your new password"),
-  })
-  .refine((vals) => vals.newPassword === vals.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  });
-
-type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
+interface ChangePasswordValues {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout, changePassword } = useAuth();
+  const { t, roleLabel, navLabel, apiErrorMessage } = useLanguage();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -93,6 +86,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+
+  const changePasswordSchema = useMemo(
+    () =>
+      z
+        .object({
+          currentPassword: z.string().min(1, t.common.validation.required),
+          newPassword: z
+            .string()
+            .min(8, t.common.validation.minChars(8)),
+          confirmPassword: z.string().min(1, t.common.validation.required),
+        })
+        .refine((vals) => vals.newPassword === vals.confirmPassword, {
+          message: t.common.validation.passwordsMismatch,
+          path: ["confirmPassword"],
+        }),
+    [t]
+  );
 
   const form = useForm<ChangePasswordValues>({
     resolver: zodResolver(changePasswordSchema),
@@ -108,27 +118,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navItems = getNavItemsForRole(user.role);
   const workspaceTitle =
     user.role === "SUPER_ADMIN"
-      ? "EduPulse SaaS Console"
-      : user.tenant?.name || "Bright Future Coaching Center";
+      ? t.brand.saasName
+      : user.tenant?.name || t.brand.centerName;
 
   async function handleLogout() {
     await logout();
-    toast.success("Signed out successfully");
+    toast.success(t.shell.signedOutSuccess);
     router.replace("/login");
   }
 
   async function onChangePasswordSubmit(values: ChangePasswordValues) {
     try {
       await changePassword(values.currentPassword, values.newPassword);
-      toast.success("Password updated successfully");
+      toast.success(t.shell.passwordUpdated);
       form.reset();
       setPasswordOpen(false);
     } catch (error) {
-      const msg =
-        error instanceof ApiClientError
-          ? error.message
-          : "Failed to update password";
-      toast.error(msg);
+      toast.error(apiErrorMessage(error, t.shell.passwordUpdateFailed));
     }
   }
 
@@ -137,6 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <nav className="flex-1 space-y-1 px-3 py-4 overflow-y-auto">
         {navItems.map((item) => {
           const Icon = ICONS[item.icon];
+          const translatedLabel = navLabel(item.href, item.label);
           const isActive =
             pathname === item.href ||
             (item.href !== "/dashboard" &&
@@ -156,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                 collapsed && !isMobile ? "justify-center px-2" : ""
               )}
-              title={collapsed && !isMobile ? item.label : undefined}
+              title={collapsed && !isMobile ? translatedLabel : undefined}
             >
               <Icon
                 className={cn(
@@ -165,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               />
               {!collapsed || isMobile ? (
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{translatedLabel}</span>
               ) : null}
             </Link>
           );
@@ -226,13 +233,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">
                   {user.role === "SUPER_ADMIN"
-                    ? "EduPulse"
-                    : user.tenant?.name || "Bright Future"}
+                    ? t.brand.saasShort
+                    : user.tenant?.name || t.brand.centerShort}
                 </p>
                 <p className="truncate text-[11px] text-slate-500">
                   {user.role === "SUPER_ADMIN"
-                    ? "Platform Admin"
-                    : "Coaching Suite"}
+                    ? t.brand.platformAdmin
+                    : t.brand.coachingSuite}
                 </p>
               </div>
             ) : null}
@@ -241,7 +248,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={
+              collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar
+            }
           >
             {collapsed ? (
               <ChevronRight className="h-4 w-4" />
@@ -260,10 +269,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               "flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900",
               collapsed ? "justify-center px-2" : ""
             )}
-            title="View Public Website"
+            title={t.nav.viewPublicWebsite}
           >
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            {!collapsed ? <span>Public Website</span> : null}
+            {!collapsed ? <span>{t.nav.publicWebsite}</span> : null}
           </Link>
         </div>
       </aside>
@@ -284,7 +293,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     {workspaceTitle}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    {ROLE_LABELS[user.role]}
+                    {roleLabel(user.role)}
                   </p>
                 </div>
               </div>
@@ -292,7 +301,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
-                aria-label="Close navigation menu"
+                aria-label={t.shell.closeMenu}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -305,7 +314,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
               >
                 <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-                Public Website
+                {t.nav.publicWebsite}
               </Link>
             </div>
           </aside>
@@ -314,13 +323,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm sm:px-6">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden cursor-pointer"
-              aria-label="Open navigation menu"
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden cursor-pointer shrink-0"
+              aria-label={t.shell.openMenu}
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -330,21 +339,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {workspaceTitle}
                 </h2>
                 <Badge variant="default" className="hidden sm:inline-flex">
-                  {ROLE_LABELS[user.role]}
+                  {roleLabel(user.role)}
                 </Badge>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <LanguageSwitcher />
+
             {/* Notification Interface Placeholder */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="relative text-slate-600"
-                  aria-label="Notifications"
+                  className="relative text-slate-600 shrink-0"
+                  aria-label={t.shell.notifications}
                 >
                   <Bell className="h-4 w-4" />
                   <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-indigo-600" />
@@ -352,19 +363,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-72 p-2">
                 <DropdownMenuLabel className="flex items-center justify-between">
-                  <span>Notifications</span>
-                  <Badge variant="secondary">Demo</Badge>
+                  <span>{t.shell.notifications}</span>
+                  <Badge variant="secondary">{t.shell.demoBadge}</Badge>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <div className="space-y-2 px-2 py-2 text-xs text-slate-600">
                   <p className="font-medium text-slate-800">
-                    System Alerts (Placeholder)
+                    {t.shell.systemAlertsTitle}
                   </p>
-                  <p>
-                    Real-time SMS and email notifications are planned for a
-                    future commercial phase. Check the Notices module for
-                    published institutional updates.
-                  </p>
+                  <p>{t.shell.systemAlertsBody}</p>
                 </div>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -374,7 +381,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left transition-colors hover:bg-slate-50 cursor-pointer"
+                  className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 sm:px-2.5 text-left transition-colors hover:bg-slate-50 cursor-pointer shrink-0"
                 >
                   <div className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">
                     {initials || "U"}
@@ -395,17 +402,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                     {user.name}
                   </p>
                   <p className="text-[11px] font-normal text-slate-500">
-                    {ROLE_LABELS[user.role]}
+                    {roleLabel(user.role)}
                   </p>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setProfileOpen(true)}>
                   <UserIcon className="h-4 w-4 text-slate-400" />
-                  Account Profile
+                  {t.shell.accountProfile}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setPasswordOpen(true)}>
                   <KeyRound className="h-4 w-4 text-slate-400" />
-                  Change Password
+                  {t.shell.changePassword}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -413,7 +420,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   onClick={() => void handleLogout()}
                 >
                   <LogOut className="h-4 w-4" />
-                  Sign Out
+                  {t.shell.signOut}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -427,34 +434,32 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Account Profile</DialogTitle>
-            <DialogDescription>
-              Authenticated session details verified by the backend.
-            </DialogDescription>
+            <DialogTitle>{t.shell.accountProfile}</DialogTitle>
+            <DialogDescription>{t.shell.profileDescription}</DialogDescription>
           </DialogHeader>
           <div className="mt-2 space-y-3 text-sm">
             <div className="flex justify-between border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Full Name</span>
+              <span className="text-slate-500">{t.shell.fullName}</span>
               <span className="font-medium text-slate-900">{user.name}</span>
             </div>
             <div className="flex justify-between border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Email</span>
+              <span className="text-slate-500">{t.shell.email}</span>
               <span className="font-medium text-slate-900">{user.email}</span>
             </div>
             <div className="flex justify-between border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Role</span>
-              <Badge>{ROLE_LABELS[user.role]}</Badge>
+              <span className="text-slate-500">{t.shell.role}</span>
+              <Badge>{roleLabel(user.role)}</Badge>
             </div>
             <div className="flex justify-between border-b border-slate-100 pb-2">
-              <span className="text-slate-500">Workspace</span>
+              <span className="text-slate-500">{t.shell.workspace}</span>
               <span className="font-medium text-slate-900">
-                {user.tenant ? user.tenant.name : "Platform Scope (All Tenants)"}
+                {user.tenant ? user.tenant.name : t.shell.platformScope}
               </span>
             </div>
             {user.linkedStudents && user.linkedStudents.length > 0 ? (
               <div className="pt-1">
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Linked Students
+                  {t.shell.linkedStudents}
                 </p>
                 <ul className="space-y-1">
                   {user.linkedStudents.map((ls) => (
@@ -474,7 +479,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setProfileOpen(false)}>
-              Close
+              {t.common.close}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -484,11 +489,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Change Password</DialogTitle>
-            <DialogDescription>
-              Update your account password. Your new password must be at least 8
-              characters.
-            </DialogDescription>
+            <DialogTitle>{t.shell.changePassword}</DialogTitle>
+            <DialogDescription>{t.shell.passwordDescription}</DialogDescription>
           </DialogHeader>
           <form
             onSubmit={form.handleSubmit(onChangePasswordSubmit)}
@@ -496,12 +498,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-700">
-                Current Password
+                {t.shell.currentPassword}
               </label>
               <Input
                 type="password"
                 {...form.register("currentPassword")}
-                placeholder="Enter current password"
+                placeholder={t.shell.enterCurrentPassword}
               />
               {form.formState.errors.currentPassword ? (
                 <p className="text-xs text-rose-600">
@@ -511,12 +513,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-700">
-                New Password
+                {t.shell.newPassword}
               </label>
               <Input
                 type="password"
                 {...form.register("newPassword")}
-                placeholder="Minimum 8 characters"
+                placeholder={t.shell.min8Chars}
               />
               {form.formState.errors.newPassword ? (
                 <p className="text-xs text-rose-600">
@@ -526,12 +528,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-700">
-                Confirm New Password
+                {t.shell.confirmNewPassword}
               </label>
               <Input
                 type="password"
                 {...form.register("confirmPassword")}
-                placeholder="Re-enter new password"
+                placeholder={t.shell.reenterPassword}
               />
               {form.formState.errors.confirmPassword ? (
                 <p className="text-xs text-rose-600">
@@ -545,10 +547,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 variant="outline"
                 onClick={() => setPasswordOpen(false)}
               >
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button type="submit" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting ? "Saving..." : "Update Password"}
+                {form.formState.isSubmitting
+                  ? t.common.saving
+                  : t.shell.updatePassword}
               </Button>
             </DialogFooter>
           </form>

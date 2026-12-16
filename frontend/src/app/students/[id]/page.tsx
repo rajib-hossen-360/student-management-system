@@ -40,14 +40,24 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatCurrency, formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { BatchItem, StudentProfileDetail } from "@/types/phase4";
 
 export default function StudentProfilePage() {
   const { id } = useParams<{ id: string }>();
   const { user, token } = useAuth();
+  const {
+    t,
+    fmtCurrency,
+    fmtDate,
+    fmtNumber,
+    fmtPercent,
+    genderLabel,
+    statusLabel,
+    apiErrorMessage,
+  } = useLanguage();
   const canEdit =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
 
@@ -104,13 +114,12 @@ export default function StudentProfilePage() {
       setBatches(bRes.data);
       setGuardianOptions(gRes.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load profile"
-      );
+      setError(apiErrorMessage(err, t.students.loadProfileFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, id, canEdit]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, id, canEdit, apiErrorMessage, t.students.loadProfileFailed]);
 
   useEffect(() => {
     void loadProfile();
@@ -128,15 +137,13 @@ export default function StudentProfilePage() {
           notes: enrollNotes.trim() || null,
         }),
       });
-      toast.success("Enrolled student in batch");
+      toast.success(t.students.enrolledToast);
       setEnrollOpen(false);
       setBatchIdDraft("");
       setEnrollNotes("");
       await loadProfile();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to enroll batch"
-      );
+      toast.error(apiErrorMessage(err, t.students.enrollFailed));
     } finally {
       setEnrolling(false);
     }
@@ -153,12 +160,10 @@ export default function StudentProfilePage() {
         token,
         body: JSON.stringify({ status }),
       });
-      toast.success("Enrollment status updated");
+      toast.success(t.students.enrollmentUpdatedToast);
       await loadProfile();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to update"
-      );
+      toast.error(apiErrorMessage(err, t.students.enrollmentUpdateFailed));
     }
   }
 
@@ -175,13 +180,11 @@ export default function StudentProfilePage() {
           isPrimary: true,
         }),
       });
-      toast.success("Guardian account linked");
+      toast.success(t.students.guardianLinkedToast);
       setGuardianOpen(false);
       await loadProfile();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to link guardian"
-      );
+      toast.error(apiErrorMessage(err, t.students.guardianLinkFailed));
     } finally {
       setLinkingGuardian(false);
     }
@@ -190,16 +193,14 @@ export default function StudentProfilePage() {
   async function handleUnlinkGuardian(guardianUserId: string) {
     if (!token || !student) return;
     try {
-      await apiFetch(
-        `/students/${student.id}/guardians/${guardianUserId}`,
-        { method: "DELETE", token }
-      );
-      toast.success("Guardian link removed");
+      await apiFetch(`/students/${student.id}/guardians/${guardianUserId}`, {
+        method: "DELETE",
+        token,
+      });
+      toast.success(t.students.guardianUnlinkedToast);
       await loadProfile();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to unlink guardian"
-      );
+      toast.error(apiErrorMessage(err, t.students.guardianUnlinkFailed));
     }
   }
 
@@ -222,13 +223,13 @@ export default function StudentProfilePage() {
           <div className="space-y-6">
             <PageHeader
               title={student.fullName}
-              description={`${student.studentCode} • ${student.primaryCourse.name} • Admitted ${formatDate(student.admissionDate)}`}
+              description={`${student.studentCode} • ${student.primaryCourse.name} • ${t.students.colAdmitted}: ${fmtDate(student.admissionDate)}`}
               actions={
                 <div className="flex gap-2">
                   <Button variant="outline" asChild>
                     <Link href="/students">
                       <ArrowLeft className="h-4 w-4" />
-                      Students
+                      {t.students.allStudents}
                     </Link>
                   </Button>
                 </div>
@@ -240,33 +241,36 @@ export default function StudentProfilePage() {
               <Card>
                 <CardHeader className="flex flex-row items-center gap-3 space-y-0">
                   {student.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={student.avatarUrl}
                       alt={student.fullName}
                       className="h-12 w-12 rounded-full object-cover border border-slate-200 shrink-0"
                     />
                   ) : null}
-                  <CardTitle>Personal & Contact Info</CardTitle>
+                  <CardTitle>{t.students.personalInfoTitle}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Status</span>
+                    <span className="text-slate-500">{t.common.status}</span>
                     <StatusBadge status={student.status} />
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Phone</span>
+                    <span className="text-slate-500">{t.teachers.phone}</span>
                     <span className="font-medium">{student.phone}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Email</span>
+                    <span className="text-slate-500">{t.students.email}</span>
                     <span className="font-medium">{student.email || "—"}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Gender</span>
-                    <span className="font-medium">{student.gender || "—"}</span>
+                    <span className="text-slate-500">{t.students.gender}</span>
+                    <span className="font-medium">
+                      {student.gender ? genderLabel(student.gender) : "—"}
+                    </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Address</span>
+                    <span className="text-slate-500">{t.students.address}</span>
                     <span className="text-right font-medium">
                       {student.address || "—"}
                     </span>
@@ -276,8 +280,8 @@ export default function StudentProfilePage() {
 
               {/* Guardian Info & Portal Links */}
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between">
-                  <CardTitle>Guardian Information</CardTitle>
+                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                  <CardTitle>{t.students.guardianInfoTitle}</CardTitle>
                   {canEdit && guardianOptions.length > 0 ? (
                     <Button
                       size="sm"
@@ -288,32 +292,36 @@ export default function StudentProfilePage() {
                       }}
                     >
                       <Link2 className="h-3.5 w-3.5" />
-                      Link Account
+                      {t.students.linkAccountBtn}
                     </Button>
                   ) : null}
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Name</span>
+                    <span className="text-slate-500">
+                      {t.students.nameLabel}
+                    </span>
                     <span className="font-medium">{student.guardianName}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Phone</span>
+                    <span className="text-slate-500">{t.teachers.phone}</span>
                     <span className="font-medium">{student.guardianPhone}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Relation</span>
+                    <span className="text-slate-500">
+                      {t.students.relationLabel}
+                    </span>
                     <span className="font-medium">
                       {student.guardianRelation}
                     </span>
                   </div>
                   <div className="pt-2 border-t border-slate-100">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
-                      Linked Guardian Accounts
+                      {t.students.linkedAccountsLabel}
                     </p>
                     {student.guardianLinks.length === 0 ? (
                       <p className="text-xs text-slate-400">
-                        No guardian portal account linked.
+                        {t.dashboard.noLinkedStudentsTitle}
                       </p>
                     ) : (
                       <div className="space-y-1.5">
@@ -337,7 +345,7 @@ export default function StudentProfilePage() {
                                   void handleUnlinkGuardian(gl.guardianUser.id)
                                 }
                                 className="text-rose-600 hover:text-rose-700 cursor-pointer"
-                                title="Unlink guardian"
+                                title={t.students.unlink}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -353,76 +361,91 @@ export default function StudentProfilePage() {
               {/* Attendance & Fee Overview */}
               <Card>
                 <CardHeader>
-                  <CardTitle>Academic & Financial Summary</CardTitle>
+                  <CardTitle>{t.students.academicFinancialTitle}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   <div className="rounded-lg bg-emerald-50/70 p-3">
                     <p className="text-xs font-medium text-emerald-700">
-                      Attendance Rate
+                      {t.students.attendanceRateLabel(
+                        fmtNumber(student.attendanceSummary.present),
+                        fmtNumber(student.attendanceSummary.late),
+                        fmtNumber(student.attendanceSummary.absent),
+                        fmtNumber(student.attendanceSummary.total)
+                      )}
                     </p>
-                    <p className="mt-1 text-2xl font-bold text-emerald-900">
-                      {student.attendanceSummary.rate}%
-                    </p>
-                    <p className="text-xs text-emerald-700">
-                      {student.attendanceSummary.present} present •{" "}
-                      {student.attendanceSummary.late} late •{" "}
-                      {student.attendanceSummary.absent} absent
+                    <p className="mt-1 text-xl font-bold text-emerald-900">
+                      {fmtPercent(student.attendanceSummary.rate)}
                     </p>
                   </div>
+
                   {student.feeSummary ? (
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg bg-slate-50 p-2.5">
-                        <p className="text-slate-500">Total Paid</p>
-                        <p className="mt-0.5 text-base font-bold text-slate-900">
-                          {formatCurrency(student.feeSummary.totalPaid)}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-rose-50/60 p-2.5">
-                        <p className="text-rose-600">Outstanding Due</p>
-                        <p className="mt-0.5 text-base font-bold text-rose-700">
-                          {formatCurrency(student.feeSummary.totalDue)}
-                        </p>
-                      </div>
+                    <div className="rounded-lg bg-indigo-50/70 p-3">
+                      <p className="text-xs font-medium text-indigo-700">
+                        {t.students.feePaymentsLabel}
+                      </p>
+                      <p className="mt-1 text-xl font-bold text-indigo-900">
+                        {t.students.paidOfBilled(
+                          fmtCurrency(student.feeSummary.totalPaid),
+                          fmtCurrency(student.feeSummary.totalBilled)
+                        )}
+                      </p>
+                      <p className="text-xs text-rose-600 font-medium mt-0.5">
+                        {t.students.pendingDueLabel(
+                          fmtCurrency(student.feeSummary.totalDue)
+                        )}
+                      </p>
                     </div>
                   ) : (
-                    <div className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-500">
-                      Financial records are restricted to institution
-                      administrators, the student, and linked guardians.
+                    <div className="rounded-lg border border-dashed border-slate-200 p-3 text-xs text-slate-500">
+                      {t.students.financialRestrictedNote}
                     </div>
                   )}
-                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs">
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2">
                     <div className="flex items-center justify-between">
-                      <p className="font-medium text-slate-700">
-                        Examinations ({student.examinationPlaceholder.recordedResultsCount} records)
+                      <p className="text-xs font-medium text-slate-700">
+                        {t.students.examinationsCount(
+                          fmtNumber(
+                            student.examinationPlaceholder.recordedResultsCount
+                          )
+                        )}
                       </p>
                       <Link
                         href="/exams"
-                        className="font-medium text-indigo-600 hover:underline"
+                        className="text-[11px] font-medium text-indigo-600 hover:underline"
                       >
-                        View All
+                        {t.students.viewResultsMerit}
                       </Link>
                     </div>
                     {student.recentExamResults &&
                     student.recentExamResults.length > 0 ? (
-                      <div className="mt-2 space-y-1.5">
+                      <div className="space-y-1.5">
                         {student.recentExamResults.slice(0, 3).map((er) => (
                           <div
                             key={er.id}
-                            className="flex items-center justify-between rounded bg-white px-2 py-1 border border-slate-100"
+                            className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 text-xs border border-slate-100"
                           >
-                            <span className="truncate font-medium text-slate-700 pr-2">
-                              {er.title}
-                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-slate-800">
+                                {er.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {er.subject}
+                                {er.rank
+                                  ? t.students.rankPrefix(fmtNumber(er.rank))
+                                  : ""}
+                              </p>
+                            </div>
                             <span className="shrink-0 font-semibold text-slate-900">
-                              {er.marksObtained}/{er.totalMarks} ({er.grade}
-                              {er.rank ? ` • #${er.rank}` : ""})
+                              {fmtNumber(er.marksObtained)}/
+                              {fmtNumber(er.totalMarks)} ({er.grade})
                             </span>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="mt-1 text-slate-500">
-                        {student.examinationPlaceholder.note}
+                      <p className="text-xs text-slate-500">
+                        {t.students.noPublishedExamResults}
                       </p>
                     )}
                   </div>
@@ -432,13 +455,15 @@ export default function StudentProfilePage() {
 
             {/* Course & Multi-Batch Enrollments */}
             <Card className="overflow-hidden">
-              <CardHeader className="flex flex-row items-center justify-between">
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <div>
                   <CardTitle>
-                    Course & Batch Enrollments ({student.studentBatches.length})
+                    {t.students.enrollmentsTitle(
+                      fmtNumber(student.studentBatches.length)
+                    )}
                   </CardTitle>
                   <CardDescription>
-                    Students can enroll in multiple batches across courses
+                    {t.students.noEnrollmentsDesc}
                   </CardDescription>
                 </div>
                 {canEdit ? (
@@ -450,27 +475,29 @@ export default function StudentProfilePage() {
                     }}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Enroll in Batch
+                    {t.students.enrollInBatch}
                   </Button>
                 ) : null}
               </CardHeader>
               {student.studentBatches.length === 0 ? (
                 <CardContent>
                   <EmptyState
-                    title="No batches enrolled"
-                    description="Enroll this student into an active batch."
+                    title={t.students.noEnrollmentsTitle}
+                    description={t.students.noEnrollmentsDesc}
                   />
                 </CardContent>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Batch</TableHead>
-                      <TableHead>Course</TableHead>
-                      <TableHead>Schedule</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead>{t.students.colBatch}</TableHead>
+                      <TableHead>{t.students.colCourse}</TableHead>
+                      <TableHead>{t.students.colSchedule}</TableHead>
+                      <TableHead>{t.common.status}</TableHead>
                       {canEdit ? (
-                        <TableHead className="text-right">Action</TableHead>
+                        <TableHead className="text-right">
+                          {t.common.actions}
+                        </TableHead>
                       ) : null}
                     </TableRow>
                   </TableHeader>
@@ -511,9 +538,15 @@ export default function StudentProfilePage() {
                               }
                               className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs"
                             >
-                              <option value="ACTIVE">Active</option>
-                              <option value="COMPLETED">Completed</option>
-                              <option value="DROPPED">Dropped</option>
+                              <option value="ACTIVE">
+                                {statusLabel("ACTIVE")}
+                              </option>
+                              <option value="COMPLETED">
+                                {statusLabel("COMPLETED")}
+                              </option>
+                              <option value="DROPPED">
+                                {statusLabel("DROPPED")}
+                              </option>
                             </select>
                           </TableCell>
                         ) : null}
@@ -528,28 +561,28 @@ export default function StudentProfilePage() {
             <div className="grid gap-6 lg:grid-cols-2">
               <Card className="overflow-hidden">
                 <CardHeader>
-                  <CardTitle>Recent Attendance</CardTitle>
+                  <CardTitle>{t.students.recentAttendanceTitle}</CardTitle>
                 </CardHeader>
                 {student.attendanceSummary.recentRecords.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No attendance history"
-                      description="Daily attendance logs will appear here."
+                      title={t.students.noAttendanceTitle}
+                      description={t.students.noAttendanceDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Date</TableHead>
-                        <TableHead>Batch</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>{t.attendance.colDate}</TableHead>
+                        <TableHead>{t.students.colBatch}</TableHead>
+                        <TableHead>{t.common.status}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {student.attendanceSummary.recentRecords.map((a) => (
                         <TableRow key={a.id}>
-                          <TableCell>{formatDate(a.date)}</TableCell>
+                          <TableCell>{fmtDate(a.date)}</TableCell>
                           <TableCell>
                             <Badge variant="outline">{a.batch.code}</Badge>
                           </TableCell>
@@ -566,23 +599,23 @@ export default function StudentProfilePage() {
               {student.feeSummary ? (
                 <Card className="overflow-hidden">
                   <CardHeader>
-                    <CardTitle>Fee Records</CardTitle>
+                    <CardTitle>{t.students.feeRecordsTitle}</CardTitle>
                   </CardHeader>
                   {student.feeSummary.records.length === 0 ? (
                     <CardContent>
                       <EmptyState
-                        title="No fee records"
-                        description="Monthly course fee bills will appear here."
+                        title={t.students.noFeeTitle}
+                        description={t.students.noFeeDesc}
                       />
                     </CardContent>
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>Course / Period</TableHead>
-                          <TableHead>Net Due</TableHead>
-                          <TableHead>Paid</TableHead>
-                          <TableHead>Status</TableHead>
+                          <TableHead>{t.dashboard.coursePeriod}</TableHead>
+                          <TableHead>{t.students.colBilled}</TableHead>
+                          <TableHead>{t.students.colPaid}</TableHead>
+                          <TableHead>{t.common.status}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -597,9 +630,9 @@ export default function StudentProfilePage() {
                               </p>
                             </TableCell>
                             <TableCell>
-                              {formatCurrency(f.amountDue - f.discountAmount)}
+                              {fmtCurrency(f.amountDue - f.discountAmount)}
                             </TableCell>
-                            <TableCell>{formatCurrency(f.amountPaid)}</TableCell>
+                            <TableCell>{fmtCurrency(f.amountPaid)}</TableCell>
                             <TableCell>
                               <StatusBadge status={f.status} />
                             </TableCell>
@@ -618,15 +651,13 @@ export default function StudentProfilePage() {
         <Dialog open={enrollOpen} onOpenChange={setEnrollOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Enroll Student in Batch</DialogTitle>
-              <DialogDescription>
-                Assign {student?.fullName} to an additional or new batch.
-              </DialogDescription>
+              <DialogTitle>{t.students.enrollModalTitle}</DialogTitle>
+              <DialogDescription>{t.students.enrollModalDesc}</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Select Batch *
+                  {t.students.selectBatchLabel} *
                 </label>
                 <select
                   value={batchIdDraft}
@@ -635,32 +666,34 @@ export default function StudentProfilePage() {
                 >
                   {batches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} ({b.course.name}) — {b._count.studentBatches}/
-                      {b.maxCapacity}
+                      {b.name} ({b.course.name}) —{" "}
+                      {fmtNumber(b._count.studentBatches)}/
+                      {fmtNumber(b.maxCapacity)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Notes
+                  {t.students.notesOptional}
                 </label>
                 <Input
                   value={enrollNotes}
                   onChange={(e) => setEnrollNotes(e.target.value)}
-                  placeholder="Optional enrollment note"
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setEnrollOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={enrolling || !batchIdDraft}
                 onClick={() => void handleEnrollBatch()}
               >
-                {enrolling ? "Enrolling..." : "Confirm Enrollment"}
+                {enrolling
+                  ? t.common.processing
+                  : t.students.confirmEnrollment}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -670,16 +703,15 @@ export default function StudentProfilePage() {
         <Dialog open={guardianOpen} onOpenChange={setGuardianOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Link Guardian Portal Account</DialogTitle>
+              <DialogTitle>{t.students.linkModalTitle}</DialogTitle>
               <DialogDescription>
-                Grant a Guardian user account visibility to {student?.fullName}
-                &apos;s attendance, fees, and results.
+                {t.students.linkModalDesc(student?.fullName ?? "")}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Guardian Account *
+                  {t.students.guardianAccountLabel} *
                 </label>
                 <select
                   value={guardianIdDraft}
@@ -695,7 +727,7 @@ export default function StudentProfilePage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Relationship *
+                  {t.students.relationshipLabel} *
                 </label>
                 <Input
                   value={relationshipDraft}
@@ -708,13 +740,15 @@ export default function StudentProfilePage() {
                 variant="outline"
                 onClick={() => setGuardianOpen(false)}
               >
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={linkingGuardian || !guardianIdDraft}
                 onClick={() => void handleLinkGuardian()}
               >
-                {linkingGuardian ? "Linking..." : "Link Guardian"}
+                {linkingGuardian
+                  ? t.common.processing
+                  : t.students.linkAccountSubmit}
               </Button>
             </DialogFooter>
           </DialogContent>

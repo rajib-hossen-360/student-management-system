@@ -24,14 +24,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { TeacherDetail } from "@/types/phase4";
 
 export default function TeacherProfilePage() {
   const { id } = useParams<{ id: string }>();
   const { token } = useAuth();
+  const { t, fmtDate, fmtNumber, dayLabel, apiErrorMessage } = useLanguage();
   const [teacher, setTeacher] = useState<TeacherDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,13 +45,11 @@ export default function TeacherProfilePage() {
       const res = await apiFetch<TeacherDetail>(`/teachers/${id}`, { token });
       setTeacher(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load teacher"
-      );
+      setError(apiErrorMessage(err, t.teachers.loadDetailFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, id]);
+  }, [token, id, apiErrorMessage, t.teachers.loadDetailFailed]);
 
   useEffect(() => {
     void loadTeacher();
@@ -72,7 +71,7 @@ export default function TeacherProfilePage() {
                 <Button variant="outline" asChild>
                   <Link href="/teachers">
                     <ArrowLeft className="h-4 w-4" />
-                    All Teachers
+                    {t.teachers.allTeachers}
                   </Link>
                 </Button>
               }
@@ -81,30 +80,30 @@ export default function TeacherProfilePage() {
             <div className="grid gap-6 lg:grid-cols-3">
               <Card>
                 <CardHeader>
-                  <CardTitle>Faculty Details</CardTitle>
+                  <CardTitle>{t.teachers.facultyDetails}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Status</span>
+                    <span className="text-slate-500">{t.common.status}</span>
                     <StatusBadge status={teacher.status} />
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Phone</span>
+                    <span className="text-slate-500">{t.teachers.phone}</span>
                     <span className="font-medium">{teacher.phone}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Email</span>
+                    <span className="text-slate-500">{t.teachers.email}</span>
                     <span className="font-medium">{teacher.email || "—"}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Joined</span>
+                    <span className="text-slate-500">{t.teachers.joined}</span>
                     <span className="font-medium">
-                      {formatDate(teacher.joinDate)}
+                      {fmtDate(teacher.joinDate)}
                     </span>
                   </div>
                   <div className="pt-1">
                     <p className="mb-1.5 text-xs font-medium text-slate-500">
-                      Subjects
+                      {t.teachers.subjects}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {teacher.subjects.map((s) => (
@@ -121,24 +120,26 @@ export default function TeacherProfilePage() {
               <Card className="lg:col-span-2 overflow-hidden">
                 <CardHeader>
                   <CardTitle>
-                    Assigned Batches ({teacher.batches.length})
+                    {t.teachers.assignedBatchesTitle(
+                      fmtNumber(teacher.batches.length)
+                    )}
                   </CardTitle>
                 </CardHeader>
                 {teacher.batches.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No primary batches assigned"
-                      description="Assign this teacher as lead faculty on a batch."
+                      title={t.teachers.noBatchesTitle}
+                      description={t.teachers.noBatchesDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Batch</TableHead>
-                        <TableHead>Course</TableHead>
-                        <TableHead>Schedule</TableHead>
-                        <TableHead>Students</TableHead>
+                        <TableHead>{t.teachers.colBatch}</TableHead>
+                        <TableHead>{t.teachers.colCourse}</TableHead>
+                        <TableHead>{t.teachers.colSchedule}</TableHead>
+                        <TableHead>{t.teachers.colStudents}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -159,7 +160,9 @@ export default function TeacherProfilePage() {
                           <TableCell className="text-xs">
                             {b.scheduleDays} ({b.startTime}–{b.endTime})
                           </TableCell>
-                          <TableCell>{b._count.studentBatches}</TableCell>
+                          <TableCell>
+                            {fmtNumber(b._count.studentBatches)}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -170,31 +173,35 @@ export default function TeacherProfilePage() {
 
             <Card className="overflow-hidden">
               <CardHeader>
-                <CardTitle>Weekly Class Routine</CardTitle>
+                <CardTitle>
+                  {t.teachers.weeklyRoutineTitle(
+                    fmtNumber(teacher.classRoutines.length)
+                  )}
+                </CardTitle>
               </CardHeader>
               {teacher.classRoutines.length === 0 ? (
                 <CardContent>
                   <EmptyState
-                    title="No routine slots scheduled"
-                    description="Class routine entries assigned to this teacher will appear here."
+                    title={t.teachers.noRoutineTitle}
+                    description={t.teachers.noRoutineDesc}
                   />
                 </CardContent>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Day</TableHead>
-                      <TableHead>Time</TableHead>
-                      <TableHead>Batch</TableHead>
-                      <TableHead>Subject</TableHead>
-                      <TableHead>Room</TableHead>
+                      <TableHead>{t.teachers.colDay}</TableHead>
+                      <TableHead>{t.teachers.colTime}</TableHead>
+                      <TableHead>{t.teachers.colBatch}</TableHead>
+                      <TableHead>{t.teachers.colSubject}</TableHead>
+                      <TableHead>{t.teachers.colRoom}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {teacher.classRoutines.map((r) => (
                       <TableRow key={r.id}>
                         <TableCell className="font-medium">
-                          {r.dayOfWeek}
+                          {dayLabel(r.dayOfWeek)}
                         </TableCell>
                         <TableCell>
                           {r.startTime}–{r.endTime}

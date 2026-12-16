@@ -44,33 +44,56 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import type { TranslationDictionary } from "@/i18n/types";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { NoticeItem } from "@/types/phase4";
 
-const noticeSchema = z.object({
-  title: z.string().trim().min(3, "Title is required").max(180),
-  content: z.string().trim().min(5, "Content is required").max(4000),
-  category: z.enum([
-    "GENERAL",
-    "ACADEMIC",
-    "EXAM",
-    "FEE",
-    "HOLIDAY",
-    "ADMISSION",
-  ]),
-  targetAudience: z.enum(["ALL", "STUDENTS", "TEACHERS", "GUARDIANS"]),
-  isPublished: z.boolean(),
-  isPinned: z.boolean(),
-});
+function buildNoticeSchema(t: TranslationDictionary) {
+  return z.object({
+    title: z.string().trim().min(3, t.common.validation.minChars(3)).max(180),
+    content: z.string().trim().min(5, t.common.validation.minChars(5)).max(4000),
+    category: z.enum([
+      "GENERAL",
+      "ACADEMIC",
+      "EXAM",
+      "FEE",
+      "HOLIDAY",
+      "ADMISSION",
+    ]),
+    targetAudience: z.enum(["ALL", "STUDENTS", "TEACHERS", "GUARDIANS"]),
+    isPublished: z.boolean(),
+    isPinned: z.boolean(),
+  });
+}
 
-type NoticeFormValues = z.infer<typeof noticeSchema>;
+type NoticeFormValues = z.infer<ReturnType<typeof buildNoticeSchema>>;
+
+const NOTICE_CATEGORIES = [
+  "GENERAL",
+  "ACADEMIC",
+  "EXAM",
+  "FEE",
+  "HOLIDAY",
+  "ADMISSION",
+] as const;
 
 export default function NoticesPage() {
   const { user, token } = useAuth();
+  const {
+    t,
+    fmtDate,
+    fmtNumber,
+    statusLabel,
+    noticeCategoryLabel,
+    noticeAudienceLabel,
+    apiErrorMessage,
+  } = useLanguage();
   const canManage =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
+
+  const noticeSchema = useMemo(() => buildNoticeSchema(t), [t]);
 
   const [notices, setNotices] = useState<NoticeItem[]>([]);
   const [categoryFilter, setCategoryFilter] = useState("ALL");
@@ -121,14 +144,15 @@ export default function NoticesPage() {
       if (canManage) params.set("published", publishedFilter);
       if (search.trim()) params.set("search", search.trim());
 
-      const res = await apiFetch<NoticeItem[]>(`/notices?${params.toString()}`, {
-        token,
-      });
+      const res = await apiFetch<NoticeItem[]>(
+        `/notices?${params.toString()}`,
+        {
+          token,
+        }
+      );
       setNotices(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load notices"
-      );
+      setError(apiErrorMessage(err, t.notices.loadFailed));
     } finally {
       setLoading(false);
     }
@@ -140,6 +164,8 @@ export default function NoticesPage() {
     publishedFilter,
     search,
     canManage,
+    apiErrorMessage,
+    t.notices.loadFailed,
   ]);
 
   useEffect(() => {
@@ -181,21 +207,19 @@ export default function NoticesPage() {
           token,
           body: JSON.stringify(values),
         });
-        toast.success("Notice updated");
+        toast.success(t.notices.updatedToast);
       } else {
         await apiFetch("/notices", {
           method: "POST",
           token,
           body: JSON.stringify(values),
         });
-        toast.success("Notice created");
+        toast.success(t.notices.createdToast);
       }
       setFormOpen(false);
       await loadNotices();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save notice"
-      );
+      toast.error(apiErrorMessage(err, t.notices.saveFailed));
     }
   }
 
@@ -210,12 +234,10 @@ export default function NoticesPage() {
         token,
         body: JSON.stringify(patch),
       });
-      toast.success("Notice updated");
+      toast.success(t.notices.updatedToast);
       await loadNotices();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Update failed"
-      );
+      toast.error(apiErrorMessage(err, t.common.updateFailed));
     }
   }
 
@@ -227,13 +249,11 @@ export default function NoticesPage() {
         method: "DELETE",
         token,
       });
-      toast.success("Notice archived");
+      toast.success(t.notices.archivedToast);
       setArchiveTarget(null);
       await loadNotices();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to archive notice"
-      );
+      toast.error(apiErrorMessage(err, t.notices.archiveFailed));
     } finally {
       setArchiving(false);
     }
@@ -258,13 +278,13 @@ export default function NoticesPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Notice Board"
-            description="Official announcements, exam schedules, holiday notices, and fee reminders."
+            title={t.notices.pageTitle}
+            description={t.notices.pageDesc}
             actions={
               canManage ? (
                 <Button onClick={openCreate}>
                   <Plus className="h-4 w-4" />
-                  Create Notice
+                  {t.notices.createNotice}
                 </Button>
               ) : null
             }
@@ -272,20 +292,20 @@ export default function NoticesPage() {
 
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard
-              title="Total Notices"
-              value={stats.total}
+              title={t.notices.visibleNotices}
+              value={fmtNumber(stats.total)}
               icon={Megaphone}
               tone="indigo"
             />
             <StatCard
-              title="Published"
-              value={stats.published}
+              title={t.notices.publishedCount}
+              value={fmtNumber(stats.published)}
               icon={CheckCircle2}
               tone="emerald"
             />
             <StatCard
-              title="Pinned"
-              value={stats.pinned}
+              title={t.notices.pinnedCount}
+              value={fmtNumber(stats.pinned)}
               icon={Pin}
               tone="amber"
             />
@@ -296,7 +316,7 @@ export default function NoticesPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search notices..."
+                placeholder={t.notices.searchPlaceholder}
                 className="w-full sm:max-w-xs text-sm"
               />
               <select
@@ -304,13 +324,12 @@ export default function NoticesPage() {
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
               >
-                <option value="ALL">All Categories</option>
-                <option value="GENERAL">General</option>
-                <option value="ACADEMIC">Academic</option>
-                <option value="EXAM">Exam</option>
-                <option value="FEE">Fee</option>
-                <option value="HOLIDAY">Holiday</option>
-                <option value="ADMISSION">Admission</option>
+                <option value="ALL">{t.common.allCategories}</option>
+                {NOTICE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {noticeCategoryLabel(c)}
+                  </option>
+                ))}
               </select>
               {canManage ? (
                 <>
@@ -319,10 +338,16 @@ export default function NoticesPage() {
                     onChange={(e) => setAudienceFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Audiences</option>
-                    <option value="STUDENTS">Students</option>
-                    <option value="TEACHERS">Teachers</option>
-                    <option value="GUARDIANS">Guardians</option>
+                    <option value="ALL">{t.common.allAudiences}</option>
+                    <option value="STUDENTS">
+                      {noticeAudienceLabel("STUDENTS")}
+                    </option>
+                    <option value="TEACHERS">
+                      {noticeAudienceLabel("TEACHERS")}
+                    </option>
+                    <option value="GUARDIANS">
+                      {noticeAudienceLabel("GUARDIANS")}
+                    </option>
                   </select>
                   <select
                     value={publishedFilter}
@@ -333,9 +358,13 @@ export default function NoticesPage() {
                     }
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="all">All (Published & Drafts)</option>
-                    <option value="published">Published Only</option>
-                    <option value="draft">Drafts Only</option>
+                    <option value="all">
+                      {t.notices.allPublishedAndDrafts}
+                    </option>
+                    <option value="published">
+                      {t.notices.publishedOnlyOption}
+                    </option>
+                    <option value="draft">{t.notices.draftsOnlyOption}</option>
                   </select>
                 </>
               ) : null}
@@ -348,29 +377,40 @@ export default function NoticesPage() {
             <ErrorState message={error} onRetry={() => void loadNotices()} />
           ) : notices.length === 0 ? (
             <EmptyState
-              title="No notices found"
-              description="Create a new notice or adjust your filters."
+              title={t.notices.emptyTitle}
+              description={t.notices.emptyDesc}
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {notices.map((n) => (
                 <Card
                   key={n.id}
-                  className={n.isPinned ? "border-indigo-300 bg-indigo-50/20" : ""}
+                  className={
+                    n.isPinned ? "border-indigo-300 bg-indigo-50/20" : ""
+                  }
                 >
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <StatusBadge status={n.category} />
+                          <StatusBadge
+                            status={n.category}
+                            label={noticeCategoryLabel(n.category)}
+                          />
                           <Badge variant="outline">
-                            Audience: {n.targetAudience}
+                            {t.notices.audienceBadge(
+                              noticeAudienceLabel(n.targetAudience)
+                            )}
                           </Badge>
                           {n.isPinned ? (
-                            <Badge variant="default">Pinned</Badge>
+                            <Badge variant="default">
+                              {t.notices.pinnedBadge}
+                            </Badge>
                           ) : null}
                           {!n.isPublished ? (
-                            <Badge variant="warning">Draft</Badge>
+                            <Badge variant="warning">
+                              {statusLabel("DRAFT")}
+                            </Badge>
                           ) : null}
                         </div>
                         <CardTitle className="pt-1 text-base">
@@ -378,9 +418,11 @@ export default function NoticesPage() {
                         </CardTitle>
                         <CardDescription>
                           {n.isPublished
-                            ? `Published ${formatDate(n.publishedAt)}`
-                            : `Draft created ${formatDate(n.createdAt)}`}
-                          {n.author ? ` • By ${n.author.name}` : ""}
+                            ? t.notices.publishedDate(fmtDate(n.publishedAt))
+                            : t.notices.draftDate(fmtDate(n.createdAt))}
+                          {n.author
+                            ? ` • ${t.notices.byAuthor(n.author.name)}`
+                            : ""}
                         </CardDescription>
                       </div>
                     </div>
@@ -397,7 +439,7 @@ export default function NoticesPage() {
                           onClick={() => openEdit(n)}
                         >
                           <Pencil className="h-3.5 w-3.5" />
-                          Edit
+                          {t.common.edit}
                         </Button>
                         <Button
                           size="sm"
@@ -409,12 +451,12 @@ export default function NoticesPage() {
                           {n.isPublished ? (
                             <>
                               <EyeOff className="h-3.5 w-3.5" />
-                              Unpublish
+                              {t.notices.unpublish}
                             </>
                           ) : (
                             <>
                               <Eye className="h-3.5 w-3.5" />
-                              Publish
+                              {t.notices.publish}
                             </>
                           )}
                         </Button>
@@ -426,11 +468,12 @@ export default function NoticesPage() {
                           }
                         >
                           <Pin className="h-3.5 w-3.5" />
-                          {n.isPinned ? "Unpin" : "Pin"}
+                          {n.isPinned ? t.notices.unpin : t.notices.pin}
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
+                          title={t.common.archive}
                           className="text-rose-600 ml-auto"
                           onClick={() => setArchiveTarget(n)}
                         >
@@ -449,16 +492,16 @@ export default function NoticesPage() {
           <DialogContent className="max-w-xl">
             <DialogHeader>
               <DialogTitle>
-                {editing ? "Edit Notice" : "Create Notice"}
+                {editing
+                  ? t.notices.editModalTitle
+                  : t.notices.createModalTitle}
               </DialogTitle>
-              <DialogDescription>
-                Publish announcements to targeted user roles.
-              </DialogDescription>
+              <DialogDescription>{t.notices.modalDesc}</DialogDescription>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Title *
+                  {t.notices.titleLabel}
                 </label>
                 <Input {...form.register("title")} />
                 {form.formState.errors.title ? (
@@ -471,39 +514,44 @@ export default function NoticesPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Category
+                    {t.notices.categoryLabel}
                   </label>
                   <select
                     {...form.register("category")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="GENERAL">General</option>
-                    <option value="ACADEMIC">Academic</option>
-                    <option value="EXAM">Exam</option>
-                    <option value="FEE">Fee</option>
-                    <option value="HOLIDAY">Holiday</option>
-                    <option value="ADMISSION">Admission</option>
+                    {NOTICE_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {noticeCategoryLabel(c)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Target Audience
+                    {t.notices.audienceLabel}
                   </label>
                   <select
                     {...form.register("targetAudience")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="ALL">All Users</option>
-                    <option value="STUDENTS">Students</option>
-                    <option value="TEACHERS">Teachers</option>
-                    <option value="GUARDIANS">Guardians</option>
+                    <option value="ALL">{noticeAudienceLabel("ALL")}</option>
+                    <option value="STUDENTS">
+                      {noticeAudienceLabel("STUDENTS")}
+                    </option>
+                    <option value="TEACHERS">
+                      {noticeAudienceLabel("TEACHERS")}
+                    </option>
+                    <option value="GUARDIANS">
+                      {noticeAudienceLabel("GUARDIANS")}
+                    </option>
                   </select>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Notice Content *
+                  {t.notices.contentLabel}
                 </label>
                 <textarea
                   rows={4}
@@ -524,7 +572,7 @@ export default function NoticesPage() {
                     {...form.register("isPublished")}
                     className="h-4 w-4"
                   />
-                  Publish immediately
+                  {t.notices.publishImmediately}
                 </label>
                 <label className="flex items-center gap-2 text-sm text-slate-700">
                   <input
@@ -532,7 +580,7 @@ export default function NoticesPage() {
                     {...form.register("isPinned")}
                     className="h-4 w-4"
                   />
-                  Pin to top
+                  {t.notices.pinTop}
                 </label>
               </div>
 
@@ -542,14 +590,14 @@ export default function NoticesPage() {
                   variant="outline"
                   onClick={() => setFormOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editing
-                      ? "Save Changes"
-                      : "Create Notice"}
+                      ? t.common.saveChanges
+                      : t.notices.createModalTitle}
                 </Button>
               </DialogFooter>
             </form>
@@ -561,9 +609,9 @@ export default function NoticesPage() {
           onOpenChange={(open) => {
             if (!open) setArchiveTarget(null);
           }}
-          title="Archive Notice?"
-          description={`Archiving "${archiveTarget?.title}" removes it from notice feeds.`}
-          confirmLabel="Archive"
+          title={t.notices.archiveTitle}
+          description={t.notices.archiveDesc(archiveTarget?.title ?? "")}
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchive}

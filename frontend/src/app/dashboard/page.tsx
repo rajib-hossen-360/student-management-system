@@ -47,15 +47,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import {
-  formatActionLabel,
-  formatCurrency,
-  formatDate,
-  formatDateTime,
-} from "@/lib/formatters";
-import { ROLE_LABELS } from "@/lib/rbac";
+import { useLanguage } from "@/providers/language-provider";
 import type {
   AdminDashboardData,
   DashboardOverviewResponse,
@@ -66,34 +60,53 @@ import type {
 } from "@/types";
 
 function AdminDashboardView({ data }: { data: AdminDashboardData }) {
+  const {
+    t,
+    fmtCurrency,
+    fmtNumber,
+    fmtPercent,
+    fmtDateTime,
+    actionLabel,
+    roleLabel,
+    inquirySourceLabel,
+  } = useLanguage();
   const { kpis, charts, recentAdmissions, recentActivities } = data;
   const attToday = kpis.todayAttendance;
   const attSubtitle =
     attToday.total > 0
-      ? `${attToday.present} present, ${attToday.late} late (${attToday.date})`
+      ? t.dashboard.todayAttSummary(
+          fmtNumber(attToday.present),
+          fmtNumber(attToday.late),
+          attToday.date
+        )
       : attToday.latestSession
-        ? `No classes today • Last (${attToday.latestSession.label}): ${attToday.latestSession.rate}%`
-        : "No attendance recorded yet";
+        ? t.dashboard.noClassesTodayLast(
+            attToday.latestSession.label,
+            fmtPercent(attToday.latestSession.rate)
+          )
+        : t.dashboard.noAttendanceYet;
 
   const attDisplayValue =
     attToday.total > 0
-      ? `${attToday.rate}%`
+      ? fmtPercent(attToday.rate)
       : attToday.latestSession
-        ? `${attToday.latestSession.rate}%`
-        : "0%";
+        ? fmtPercent(attToday.latestSession.rate)
+        : fmtPercent(0);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Institution Dashboard"
-        description={`${data.tenant?.name || "Bright Future Coaching Center"} — real-time overview derived from PostgreSQL records.`}
+        title={t.dashboard.adminTitle}
+        description={t.dashboard.adminDescription(
+          data.tenant?.name || t.brand.centerName
+        )}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link href="/attendance">Mark Attendance</Link>
+              <Link href="/attendance">{t.dashboard.markAttendance}</Link>
             </Button>
             <Button size="sm" asChild>
-              <Link href="/students">View Students</Link>
+              <Link href="/students">{t.dashboard.viewStudents}</Link>
             </Button>
           </div>
         }
@@ -102,58 +115,74 @@ function AdminDashboardView({ data }: { data: AdminDashboardData }) {
       {/* Primary KPI Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <StatCard
-          title="Total Students"
-          value={kpis.totalStudents}
-          subtitle={`${kpis.activeStudents} active students enrolled`}
+          title={t.dashboard.totalStudents}
+          value={fmtNumber(kpis.totalStudents)}
+          subtitle={t.dashboard.activeStudentsSubtitle(
+            fmtNumber(kpis.activeStudents)
+          )}
           icon={Users}
           tone="indigo"
         />
         <StatCard
-          title="Active Students"
-          value={kpis.activeStudents}
-          subtitle={`${kpis.totalStudents - kpis.activeStudents} inactive or graduated`}
+          title={t.dashboard.activeStudents}
+          value={fmtNumber(kpis.activeStudents)}
+          subtitle={t.dashboard.inactiveGradSubtitle(
+            fmtNumber(Math.max(0, kpis.totalStudents - kpis.activeStudents))
+          )}
           icon={UserCheck}
           tone="emerald"
         />
         <StatCard
-          title="Total Teachers"
-          value={kpis.totalTeachers}
-          subtitle={`${kpis.activeTeachers} currently active faculty`}
+          title={t.dashboard.totalTeachers}
+          value={fmtNumber(kpis.totalTeachers)}
+          subtitle={t.dashboard.activeFacultySubtitle(
+            fmtNumber(kpis.activeTeachers)
+          )}
           icon={GraduationCap}
           tone="amber"
         />
         <StatCard
-          title="Total Batches"
-          value={kpis.totalBatches}
-          subtitle={`${kpis.activeBatches} active cohorts running`}
+          title={t.dashboard.totalBatches}
+          value={fmtNumber(kpis.totalBatches)}
+          subtitle={t.dashboard.activeCohortsSubtitle(
+            fmtNumber(kpis.activeBatches)
+          )}
           icon={Layers}
           tone="slate"
         />
         <StatCard
-          title="Today's Attendance"
+          title={t.dashboard.todaysAttendance}
           value={attDisplayValue}
           subtitle={attSubtitle}
           icon={CalendarCheck}
           tone="emerald"
         />
         <StatCard
-          title={`Collection (${kpis.monthlyFeeCollection.monthLabel})`}
-          value={formatCurrency(kpis.monthlyFeeCollection.collected)}
-          subtitle={`Out of ${formatCurrency(kpis.monthlyFeeCollection.billed)} billed`}
+          title={t.dashboard.collectionMonth(
+            kpis.monthlyFeeCollection.monthLabel
+          )}
+          value={fmtCurrency(kpis.monthlyFeeCollection.collected)}
+          subtitle={t.dashboard.outOfBilled(
+            fmtCurrency(kpis.monthlyFeeCollection.billed)
+          )}
           icon={Wallet}
           tone="indigo"
         />
         <StatCard
-          title="Outstanding Due Fees"
-          value={formatCurrency(kpis.outstandingDueFees.amount)}
-          subtitle={`${kpis.outstandingDueFees.unpaidRecordCount} unpaid or partial records`}
+          title={t.dashboard.outstandingDues}
+          value={fmtCurrency(kpis.outstandingDueFees.amount)}
+          subtitle={t.dashboard.unpaidPartialRecords(
+            fmtNumber(kpis.outstandingDueFees.unpaidRecordCount)
+          )}
           icon={AlertCircle}
           tone="rose"
         />
         <StatCard
-          title="Open Admission Leads"
-          value={kpis.pendingInquiriesCount}
-          subtitle={`${kpis.publishedNoticesCount} published notices`}
+          title={t.dashboard.openAdmissionLeads}
+          value={fmtNumber(kpis.pendingInquiriesCount)}
+          subtitle={t.dashboard.publishedNoticesSubtitle(
+            fmtNumber(kpis.publishedNoticesCount)
+          )}
           icon={UserPlus}
           tone="amber"
         />
@@ -170,22 +199,20 @@ function AdminDashboardView({ data }: { data: AdminDashboardData }) {
         <Card className="lg:col-span-7 overflow-hidden">
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
-              <CardTitle>Recent Admissions & Inquiries</CardTitle>
-              <CardDescription>
-                Latest prospective leads and newly enrolled students
-              </CardDescription>
+              <CardTitle>{t.dashboard.recentAdmissions}</CardTitle>
+              <CardDescription>{t.dashboard.recentAdmissionsDesc}</CardDescription>
             </div>
             <Button variant="ghost" size="sm" asChild>
-              <Link href="/admissions">All Leads</Link>
+              <Link href="/admissions">{t.dashboard.allLeads}</Link>
             </Button>
           </CardHeader>
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Applicant</TableHead>
-                <TableHead>Interested Course</TableHead>
-                <TableHead>Source</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{t.dashboard.applicant}</TableHead>
+                <TableHead>{t.dashboard.interestedCourse}</TableHead>
+                <TableHead>{t.dashboard.source}</TableHead>
+                <TableHead>{t.common.status}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -200,10 +227,12 @@ function AdminDashboardView({ data }: { data: AdminDashboardData }) {
                     </div>
                   </TableCell>
                   <TableCell className="text-xs text-slate-600">
-                    {inq.interestedCourse?.name || "General"}
+                    {inq.interestedCourse?.name || t.brand.generalLabel}
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">{inq.source}</Badge>
+                    <Badge variant="outline">
+                      {inquirySourceLabel(inq.source)}
+                    </Badge>
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={inq.status} />
@@ -218,17 +247,15 @@ function AdminDashboardView({ data }: { data: AdminDashboardData }) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-indigo-600" />
-              Recent Activities
+              {t.dashboard.recentActivities}
             </CardTitle>
-            <CardDescription>
-              Audited institution actions and staff activity
-            </CardDescription>
+            <CardDescription>{t.dashboard.recentActivitiesDesc}</CardDescription>
           </CardHeader>
           <CardContent>
             {recentActivities.length === 0 ? (
               <EmptyState
-                title="No recent activity"
-                description="Audited events will appear here."
+                title={t.dashboard.noRecentActivity}
+                description={t.dashboard.noRecentActivityDesc}
               />
             ) : (
               <div className="divide-y divide-slate-100">
@@ -239,17 +266,15 @@ function AdminDashboardView({ data }: { data: AdminDashboardData }) {
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900">
-                        {formatActionLabel(act.action)}
+                        {actionLabel(act.action)}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {act.user?.name ?? "System"}{" "}
-                        {act.user?.role
-                          ? `(${ROLE_LABELS[act.user.role]})`
-                          : ""}
+                        {act.user?.name ?? t.brand.systemActor}{" "}
+                        {act.user?.role ? `(${roleLabel(act.user.role)})` : ""}
                       </p>
                     </div>
                     <span className="shrink-0 text-[11px] text-slate-400">
-                      {formatDateTime(act.createdAt)}
+                      {fmtDateTime(act.createdAt)}
                     </span>
                   </div>
                 ))}
@@ -263,34 +288,36 @@ function AdminDashboardView({ data }: { data: AdminDashboardData }) {
 }
 
 function TeacherDashboardView({ data }: { data: TeacherDashboardData }) {
+  const { t, fmtNumber, fmtDate, dayLabel } = useLanguage();
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Faculty Dashboard"
-        description="Your assigned batches, weekly class routine, and examination schedule."
+        title={t.dashboard.teacherTitle}
+        description={t.dashboard.teacherDescription}
       />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          title="Assigned Batches"
-          value={data.kpis.assignedBatches}
+          title={t.dashboard.assignedBatches}
+          value={fmtNumber(data.kpis.assignedBatches)}
           icon={Layers}
           tone="indigo"
         />
         <StatCard
-          title="Assigned Students"
-          value={data.kpis.assignedStudents}
+          title={t.dashboard.assignedStudents}
+          value={fmtNumber(data.kpis.assignedStudents)}
           icon={Users}
           tone="emerald"
         />
         <StatCard
-          title="Weekly Classes"
-          value={data.kpis.weeklyClasses}
+          title={t.dashboard.weeklyClasses}
+          value={fmtNumber(data.kpis.weeklyClasses)}
           icon={BookOpen}
           tone="amber"
         />
         <StatCard
-          title="Upcoming Exams"
-          value={data.kpis.upcomingExams}
+          title={t.dashboard.upcomingExams}
+          value={fmtNumber(data.kpis.upcomingExams)}
           icon={ClipboardList}
           tone="slate"
         />
@@ -299,24 +326,22 @@ function TeacherDashboardView({ data }: { data: TeacherDashboardData }) {
       <div className="grid gap-6 lg:grid-cols-2">
         <AttendanceOverviewChart
           data={data.charts.attendanceOverview}
-          title="Assigned Batch Attendance"
-          description="Attendance across the batches you teach"
+          title={t.dashboard.assignedBatchAttendance}
+          description={t.dashboard.assignedBatchAttendanceDesc}
         />
 
         <Card>
           <CardHeader>
-            <CardTitle>Assigned Batches</CardTitle>
-            <CardDescription>
-              Batches assigned directly or via class routine
-            </CardDescription>
+            <CardTitle>{t.dashboard.assignedBatches}</CardTitle>
+            <CardDescription>{t.dashboard.assignedBatchesDesc}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {data.assignedBatches.map((b) => (
               <div
                 key={b.id}
-                className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 p-3"
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 p-3"
               >
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900">
                     {b.name}
                   </p>
@@ -324,7 +349,9 @@ function TeacherDashboardView({ data }: { data: TeacherDashboardData }) {
                     {b.courseName} • {b.scheduleDays} ({b.startTime}–{b.endTime})
                   </p>
                 </div>
-                <Badge>{b.studentCount} students</Badge>
+                <Badge className="shrink-0">
+                  {t.dashboard.studentsCountBadge(fmtNumber(b.studentCount))}
+                </Badge>
               </div>
             ))}
           </CardContent>
@@ -334,21 +361,23 @@ function TeacherDashboardView({ data }: { data: TeacherDashboardData }) {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="overflow-hidden">
           <CardHeader>
-            <CardTitle>Class Routine</CardTitle>
+            <CardTitle>{t.dashboard.classRoutine}</CardTitle>
           </CardHeader>
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Day</TableHead>
-                <TableHead>Time</TableHead>
-                <TableHead>Batch</TableHead>
-                <TableHead>Subject</TableHead>
+                <TableHead>{t.dashboard.day}</TableHead>
+                <TableHead>{t.dashboard.time}</TableHead>
+                <TableHead>{t.dashboard.batch}</TableHead>
+                <TableHead>{t.dashboard.subject}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.routine.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="font-medium">{r.dayOfWeek}</TableCell>
+                  <TableCell className="font-medium">
+                    {dayLabel(r.dayOfWeek)}
+                  </TableCell>
                   <TableCell className="text-xs">
                     {r.startTime}–{r.endTime}
                   </TableCell>
@@ -364,19 +393,21 @@ function TeacherDashboardView({ data }: { data: TeacherDashboardData }) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Megaphone className="h-4 w-4 text-indigo-600" />
-              Faculty & Center Notices
+              {t.dashboard.facultyNotices}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {data.notices.map((n) => (
               <div
                 key={n.id}
-                className="flex items-center justify-between border-b border-slate-100 pb-2.5 last:border-0 last:pb-0"
+                className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5 last:border-0 last:pb-0"
               >
-                <div>
-                  <p className="text-sm font-medium text-slate-900">{n.title}</p>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900">
+                    {n.title}
+                  </p>
                   <p className="text-xs text-slate-500">
-                    {formatDate(n.publishedAt)}
+                    {fmtDate(n.publishedAt)}
                   </p>
                 </div>
                 <StatusBadge status={n.category} />
@@ -394,40 +425,49 @@ function StudentSummarySection({
 }: {
   summary: StudentPortalSummary;
 }) {
+  const { t, fmtCurrency, fmtNumber, fmtPercent } = useLanguage();
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          title="Attendance Rate"
-          value={`${summary.attendanceSummary.rate}%`}
-          subtitle={`${summary.attendanceSummary.present} present • ${summary.attendanceSummary.late} late • ${summary.attendanceSummary.absent} absent (${summary.attendanceSummary.total} total)`}
+          title={t.dashboard.attendanceRate}
+          value={fmtPercent(summary.attendanceSummary.rate)}
+          subtitle={t.dashboard.attendanceBreakdown(
+            fmtNumber(summary.attendanceSummary.present),
+            fmtNumber(summary.attendanceSummary.late),
+            fmtNumber(summary.attendanceSummary.absent),
+            fmtNumber(summary.attendanceSummary.total)
+          )}
           icon={CalendarCheck}
           tone="emerald"
         />
         <StatCard
-          title="Enrolled Batches"
-          value={summary.batches.length}
+          title={t.dashboard.enrolledBatches}
+          value={fmtNumber(summary.batches.length)}
           subtitle={
             summary.batches.length > 0
               ? summary.batches
                   .map((b) => `${b.name} (${b.code})`)
                   .join(", ")
-              : "No active batch assigned"
+              : t.dashboard.noActiveBatchAssigned
           }
           icon={Layers}
           tone="indigo"
         />
         <StatCard
-          title="Total Fees Paid"
-          value={formatCurrency(summary.feeSummary.totalPaid)}
-          subtitle={`Out of ${formatCurrency(summary.feeSummary.totalBilled)} billed`}
+          title={t.dashboard.totalFeesPaid}
+          value={fmtCurrency(summary.feeSummary.totalPaid)}
+          subtitle={t.dashboard.outOfBilled(
+            fmtCurrency(summary.feeSummary.totalBilled)
+          )}
           icon={Wallet}
           tone="slate"
         />
         <StatCard
-          title="Pending Fee Due"
-          value={formatCurrency(summary.feeSummary.totalDue)}
-          subtitle={`Student ID: ${summary.student.studentCode}`}
+          title={t.dashboard.pendingFeeDue}
+          value={fmtCurrency(summary.feeSummary.totalDue)}
+          subtitle={t.dashboard.studentIdLabel(summary.student.studentCode)}
           icon={AlertCircle}
           tone={summary.feeSummary.totalDue > 0 ? "rose" : "emerald"}
         />
@@ -435,17 +475,19 @@ function StudentSummarySection({
 
       <Card>
         <CardHeader>
-          <CardTitle>Enrolled Batches</CardTitle>
+          <CardTitle>{t.dashboard.enrolledBatches}</CardTitle>
           <CardDescription>
-            Active batch assignments for {summary.student.fullName} (
-            {summary.student.studentCode})
+            {t.dashboard.activeBatchAssignmentsFor(
+              summary.student.fullName,
+              summary.student.studentCode
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {summary.batches.length === 0 ? (
             <EmptyState
-              title="No active batches enrolled"
-              description="No active batch assignments were found for this student."
+              title={t.dashboard.noActiveBatchesTitle}
+              description={t.dashboard.noActiveBatchesDesc}
             />
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -477,23 +519,23 @@ function StudentSummarySection({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="overflow-hidden">
           <CardHeader>
-            <CardTitle>Published Exam Results</CardTitle>
+            <CardTitle>{t.dashboard.publishedExamResults}</CardTitle>
           </CardHeader>
           {summary.examResults.length === 0 ? (
             <CardContent>
               <EmptyState
-                title="No published results"
-                description="Exam results will appear once published by faculty."
+                title={t.dashboard.noPublishedResults}
+                description={t.dashboard.noPublishedResultsDesc}
               />
             </CardContent>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead>Examination</TableHead>
-                  <TableHead>Score</TableHead>
-                  <TableHead>Grade</TableHead>
-                  <TableHead>Rank</TableHead>
+                  <TableHead>{t.dashboard.examination}</TableHead>
+                  <TableHead>{t.dashboard.score}</TableHead>
+                  <TableHead>{t.dashboard.grade}</TableHead>
+                  <TableHead>{t.dashboard.rank}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -521,36 +563,38 @@ function StudentSummarySection({
 
         <Card className="overflow-hidden">
           <CardHeader>
-            <CardTitle>Recent Fee Ledger</CardTitle>
+            <CardTitle>{t.dashboard.recentFeeLedger}</CardTitle>
           </CardHeader>
           {summary.feeSummary.recentRecords.length === 0 ? (
             <CardContent>
               <EmptyState
-                title="No fee records"
-                description="Fee billing entries will appear once generated."
+                title={t.dashboard.noFeeRecords}
+                description={t.dashboard.noFeeRecordsStudentDesc}
               />
             </CardContent>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead>Course / Period</TableHead>
-                  <TableHead>Due</TableHead>
-                  <TableHead>Paid</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{t.dashboard.coursePeriod}</TableHead>
+                  <TableHead>{t.dashboard.due}</TableHead>
+                  <TableHead>{t.dashboard.paid}</TableHead>
+                  <TableHead>{t.common.status}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {summary.feeSummary.recentRecords.map((f) => (
                   <TableRow key={f.id}>
                     <TableCell>
-                      <p className="font-medium text-slate-900">{f.courseName}</p>
+                      <p className="font-medium text-slate-900">
+                        {f.courseName}
+                      </p>
                       <p className="text-xs text-slate-500">
                         {f.billingMonth}/{f.billingYear}
                       </p>
                     </TableCell>
-                    <TableCell>{formatCurrency(f.amountDue)}</TableCell>
-                    <TableCell>{formatCurrency(f.amountPaid)}</TableCell>
+                    <TableCell>{fmtCurrency(f.amountDue)}</TableCell>
+                    <TableCell>{fmtCurrency(f.amountPaid)}</TableCell>
                     <TableCell>
                       <StatusBadge status={f.status} />
                     </TableCell>
@@ -566,38 +610,40 @@ function StudentSummarySection({
 }
 
 function StudentDashboardView({ data }: { data: StudentDashboardData }) {
+  const { t, fmtDate } = useLanguage();
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Student Portal"
+        title={t.dashboard.studentPortalTitle}
         description={
           data.profile
             ? `${data.profile.student.fullName} (${data.profile.student.studentCode}) — ${data.profile.student.primaryCourseName}`
-            : "Personal academic overview"
+            : t.dashboard.personalAcademicOverview
         }
       />
       {data.profile ? (
         <StudentSummarySection summary={data.profile} />
       ) : (
         <EmptyState
-          title="Student profile not linked"
-          description="Contact your coaching center administrator to link your student profile."
+          title={t.dashboard.profileNotLinkedTitle}
+          description={t.dashboard.profileNotLinkedDesc}
         />
       )}
       <Card>
         <CardHeader>
-          <CardTitle>Published Notices</CardTitle>
+          <CardTitle>{t.dashboard.publishedNotices}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
           {data.notices.map((n) => (
             <div
               key={n.id}
-              className="flex items-center justify-between border-b border-slate-100 pb-2 last:border-0 last:pb-0"
+              className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 last:border-0 last:pb-0"
             >
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-medium text-slate-900">{n.title}</p>
                 <p className="text-xs text-slate-500">
-                  {formatDate(n.publishedAt)}
+                  {fmtDate(n.publishedAt)}
                 </p>
               </div>
               <StatusBadge status={n.category} />
@@ -611,6 +657,7 @@ function StudentDashboardView({ data }: { data: StudentDashboardData }) {
 
 function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
   const { token } = useAuth();
+  const { t, fmtCurrency, fmtNumber, fmtDate, apiErrorMessage } = useLanguage();
   const [viewData, setViewData] = useState<GuardianDashboardData>(data);
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
     data.selectedStudentId ?? data.linkedStudents[0]?.student.id ?? ""
@@ -660,11 +707,7 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
       }
     } catch (err) {
       if (controller.signal.aborted || seq !== switchSeqRef.current) return;
-      setSwitchError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load selected student summary"
-      );
+      setSwitchError(apiErrorMessage(err, t.dashboard.guardianSwitchError));
     } finally {
       if (seq === switchSeqRef.current) {
         setSwitchingStudent(false);
@@ -691,8 +734,11 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Guardian Portal"
-        description={`Combined Guardian Summary (${viewData.summary.linkedStudentsCount} linked student(s)) • Combined pending dues: ${formatCurrency(viewData.summary.combinedDueFees)}`}
+        title={t.dashboard.guardianPortalTitle}
+        description={t.dashboard.combinedGuardianSummary(
+          fmtNumber(viewData.summary.linkedStudentsCount),
+          fmtCurrency(viewData.summary.combinedDueFees)
+        )}
       />
 
       {viewData.linkedStudents.length > 0 ? (
@@ -705,7 +751,9 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
                   ls.student.id === selectedStudentId ? "default" : "outline"
                 }
                 size="sm"
-                disabled={switchingStudent && ls.student.id === selectedStudentId}
+                disabled={
+                  switchingStudent && ls.student.id === selectedStudentId
+                }
                 onClick={() => void handleSelectStudent(ls.student.id)}
               >
                 {ls.student.fullName} ({ls.student.studentCode})
@@ -714,7 +762,7 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
           </div>
           {currentStudent ? (
             <p className="text-xs text-slate-600">
-              Showing selected student metrics for{" "}
+              {t.dashboard.showingSelectedStudentPrefix}{" "}
               <span className="font-semibold text-slate-900">
                 {currentStudent.student.fullName} (
                 {currentStudent.student.studentCode})
@@ -739,25 +787,25 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
         />
       ) : (
         <EmptyState
-          title="No linked students"
-          description="No students are currently linked to this guardian account."
+          title={t.dashboard.noLinkedStudentsTitle}
+          description={t.dashboard.noLinkedStudentsDesc}
         />
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>Guardian Notices</CardTitle>
+          <CardTitle>{t.dashboard.guardianNotices}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
           {viewData.notices.map((n) => (
             <div
               key={n.id}
-              className="flex items-center justify-between border-b border-slate-100 pb-2 last:border-0 last:pb-0"
+              className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 last:border-0 last:pb-0"
             >
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-medium text-slate-900">{n.title}</p>
                 <p className="text-xs text-slate-500">
-                  {formatDate(n.publishedAt)}
+                  {fmtDate(n.publishedAt)}
                 </p>
               </div>
               <StatusBadge status={n.category} />
@@ -771,6 +819,7 @@ function GuardianDashboardView({ data }: { data: GuardianDashboardData }) {
 
 export default function DashboardPage() {
   const { user, token } = useAuth();
+  const { t, apiErrorMessage } = useLanguage();
   const [data, setData] = useState<DashboardOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -786,15 +835,11 @@ export default function DashboardPage() {
       );
       setData(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load dashboard overview"
-      );
+      setError(apiErrorMessage(err, t.dashboard.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user]);
+  }, [token, user, apiErrorMessage, t.dashboard.loadFailed]);
 
   useEffect(() => {
     void fetchDashboard();

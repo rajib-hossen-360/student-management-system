@@ -31,6 +31,7 @@
   body {
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
+    font-family: var(--font-inter), var(--font-noto-bengali), sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
