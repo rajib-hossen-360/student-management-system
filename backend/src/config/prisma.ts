@@ -8,18 +8,22 @@ if (!connectionString) {
   throw new Error("DATABASE_URL environment variable is not set");
 }
 
-const pool = new Pool({ connectionString });
-const adapter = new PrismaPg(pool);
-
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
   pgPool?: Pool;
 };
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient({ adapter });
-export const pgPool = globalForPrisma.pgPool ?? pool;
+const pool =
+  globalForPrisma.pgPool ??
+  new Pool({
+    connectionString,
+    max: process.env.VERCEL ? 5 : 10,
+  });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-  globalForPrisma.pgPool = pool;
-}
+const adapter = new PrismaPg(pool);
+
+export const pgPool = pool;
+export const prisma = globalForPrisma.prisma ?? new PrismaClient({ adapter });
+
+globalForPrisma.pgPool = pgPool;
+globalForPrisma.prisma = prisma;

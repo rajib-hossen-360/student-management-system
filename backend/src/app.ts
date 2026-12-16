@@ -21,21 +21,23 @@ import { sendError, sendSuccess } from "./utils/response.js";
 export function createApp() {
   const app = express();
 
+  app.set("trust proxy", 1);
   app.use(helmet());
   const configuredOrigins = env.CORS_ORIGIN.split(",")
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || configuredOrigins.includes(origin)) {
+        const normalizedOrigin = origin?.replace(/\/+$/, "");
+        if (!normalizedOrigin || configuredOrigins.includes(normalizedOrigin)) {
           callback(null, true);
           return;
         }
         if (
           env.NODE_ENV !== "production" &&
-          /^http:\/\/(localhost|127\.0\.0\.1):3\d{3}$/.test(origin)
+          /^http:\/\/(localhost|127\.0\.0\.1):3\d{3}$/.test(normalizedOrigin)
         ) {
           callback(null, true);
           return;

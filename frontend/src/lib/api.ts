@@ -1,7 +1,8 @@
 import type { ApiErrorResponse, ApiResponse } from "@/types";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1";
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1"
+).replace(/\/+$/, "");
 
 export class ApiClientError extends Error {
   status: number;
