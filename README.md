@@ -25,7 +25,7 @@ A multi-tenant coaching center management SaaS platform built for **Bright Futur
 6. **Batches & Class Routine (`/batches`, `/batches/[id]`):** Batch creation, capacity tracking, teacher/student assignment/removal, weekly day/time/subject/teacher/room routine scheduler with conflict validation, and privacy scoping preventing `STUDENT` users from viewing classmates' private roster/contact records.
 7. **Attendance Management (`/attendance`):** Batch-and-date attendance sheet (`PRESENT`, `LATE`, `ABSENT`, `ON_LEAVE`), bulk marking (`Mark All Present`), enrollment verification before recording, duplicate prevention, individual & combined guardian attendance reports, and filters by batch, student, and date range.
 8. **Fee Management, Financial Ledger & Printable Receipts (`/fees`):** Course-specific monthly fee generation using institution `defaultFeeDueDay`, discount application, Cash/bKash/Nagad/Bank Transfer recording, append-only `PAYMENT` / `REVERSAL` / `ADJUSTMENT` (`CREDIT`/`DEBIT`) ledger with transactional balance recalculation, unique receipt numbers (`receiptPrefix`), and `@media print` isolated bilingual receipt modal.
-9. **Admission Management (`/admissions`):** Enquiries CRUD, search/filtering, lead status tracking, enquiry-to-application conversion (`APP-...`), review workflow (`PENDING`, `UNDER_REVIEW`, `APPROVED`, `REJECTED`, `ADMITTED`), duplicate-student checks, and transactional enrollment into Student + Batch + optional admission fee bill.
+9. **Admission Management (`/admissions`):** Enquiries CRUD, search/filtering, lead status tracking, enquiry-to-application conversion (`ADM-YYYY-XXXX`, e.g., `ADM-2026-0001`), review workflow (`PENDING`, `UNDER_REVIEW`, `APPROVED`, `REJECTED`, `ADMITTED`), duplicate-student checks, and transactional enrollment into Student + Batch + optional admission fee bill.
 10. **Examinations, Marks & Merit Lists (`/exams`):** Exam CRUD, marks sheet & server validation against `totalMarks`, automated grade & percentage calculation, batch merit lists with tie ranking, controlled publish/unpublish (`PUBLISHED` lock), audited post-publish corrections (`EXAM_RESULT_CORRECT`), and student/guardian scoped result views.
 11. **Notice Board (`/notices`):** Categorized notices (`GENERAL`, `ACADEMIC`, `EXAM`, `FEE`, `HOLIDAY`, `ADMISSION`), audience targeting (`ALL`, `STUDENTS`, `TEACHERS`, `GUARDIANS`), publish toggle, and pinning.
 12. **Institution Settings (`/settings`):** Center contact info, `logoText` / `logoUrl` wired into `AppShell`, `receiptPrefix`, and `defaultFeeDueDay` wired into fee generation.
@@ -75,7 +75,7 @@ A multi-tenant coaching center management SaaS platform built for **Bright Futur
 │   │   ├── modules/                 # admissions, attendance, auth, batches, courses, dashboard,
 │   │   │                            # exams, fees, notices, platform, students, teachers, tenants
 │   │   ├── types/                   # Express AuthContext augmentation
-│   │   ├── utils/                   # errors.ts, response.ts, audit.ts, tenantScope.ts, pagination.ts
+│   │   ├── utils/                   # audit.ts, codes.ts, errors.ts, pagination.ts, response.ts, tenantScope.ts
 │   │   ├── app.ts                   # Express app factory, helmet, CORS, health & API routers
 │   │   └── server.ts                # Local listener + Vercel Serverless default app export
 │   ├── tests/                       # phase3.security, phase4.modules, phase5.admissions_exams, guardian.switching
@@ -103,7 +103,7 @@ A multi-tenant coaching center management SaaS platform built for **Bright Futur
 ## Backend API Overview (`/api/v1`)
 
 - **Health & Auth:** `GET /health`, `POST /auth/login` (rate-limited), `GET /auth/me`, `POST /auth/change-password` (rate-limited), `POST /auth/logout`
-- **Platform (`SUPER_ADMIN` only):** `GET /platform/overview`, `GET/POST /platform/tenants`, `GET/PATCH /platform/tenants/:id`
+- **Platform (`SUPER_ADMIN` only):** `GET /platform/overview`, `GET /platform/tenants`, `GET/PATCH /platform/tenants/:id`
 - **Dashboard & Settings:** `GET /dashboard/overview`, `GET/PATCH /tenants/current`
 - **Students & Teachers:** `GET/POST /students`, `GET /students/guardians/options`, `GET/PATCH/DELETE /students/:id`, `POST/PATCH /students/:id/batches`, `POST/DELETE /students/:id/guardians/:guardianUserId`, `GET/POST /teachers`, `GET/PATCH/DELETE /teachers/:id`
 - **Courses & Batches:** `GET/POST /courses`, `GET/PATCH/DELETE /courses/:id`, `GET/POST /batches`, `GET/PATCH/DELETE /batches/:id`, `PUT /batches/:id/routine`, `POST /batches/:id/students`
@@ -172,7 +172,7 @@ Copy [backend/.env.example](backend/.env.example) to `backend/.env` and [fronten
 # Backend verification (backend/)
 npm run typecheck
 npm run lint
-npm test          # Runs 4 Vitest suites (32 security, CRUD, Phase 5 & guardian tests)
+npm test          # Runs 4 Vitest suites (35 security, RBAC, CRUD, Phase 5 & guardian tests)
 npm run build
 npm run dev       # Local dev server on http://localhost:4000
 
@@ -195,17 +195,27 @@ Frontend and backend deploy independently from the same GitHub repository (`main
 
 ---
 
-## Known Demo Limitations & Commercial SaaS Readiness Notes
+## Demo Presentation Readiness vs. Commercial SaaS Readiness
 
-### Functional Demo Boundaries
+- **Demo Presentation Readiness — READY:** All Phases 1–5 modules, six role-based portals, Guardian linked-student switching, global Bengali/English i18n, live Vercel production deployments, security hardening baselines (rate limiting, CORS `403`, frontend CSP & headers, demo login feature flag), and Neon PostgreSQL integrity constraints are implemented, tested, and verified for live coaching center owner demonstrations.
+- **Commercial Multi-Tenant SaaS Readiness — CONDITIONALLY READY:** Prior to onboarding external paying institutions, upgrade the in-memory rate limiter to a distributed store, migrate client auth from `localStorage` tokens to `HttpOnly` cookie sessions, harden CSP nonces if required, resolve deferred major dependency upgrades, configure isolated Preview environments, and integrate real payment gateways / SMS-email providers.
+
+---
+
+## Known Limitations
+
+### Functional Demo Scope Boundaries
 - **Public Website:** Only a single demonstration landing page (`/`) and `/login` are exposed publicly. A multi-page marketing site, blog, and public online admission form are outside the current demo scope.
 - **Payments & Messaging:** Payments are recorded manually into the accounting ledger; no live payment gateway (bKash/Nagad/SSLCommerz) API keys or real SMS/email delivery providers are integrated.
 
-### Security & Scaling Notes for Commercial Multi-Tenant Launch
-1. **Rate Limiting Storage:** [backend/src/middleware/rateLimit.ts](backend/src/middleware/rateLimit.ts) enforces IP + normalized-email fixed windows in bounded per-instance memory (`Map`). Because Vercel Serverless runs multiple warm instances without shared RAM, upgrade this middleware to a distributed store (Upstash Redis / Vercel KV) before commercial scale.
-2. **Client Token Storage & Cookies:** The SPA stores the JWT Bearer token in `localStorage` (`bfcc_auth_token`). Before onboarding paying customer workspaces, migrate to `HttpOnly; Secure; SameSite=Lax` cookie sessions paired with CSRF protection.
-3. **Content Security Policy:** [frontend/next.config.ts](frontend/next.config.ts) enforces `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and a scoped `Content-Security-Policy` that currently includes `'unsafe-inline'` in `script-src` (for Next.js App Router inline RSC payload scripts) and `style-src` (for Recharts/Radix inline style attributes). Moving to per-request nonces in Next.js middleware removes `'unsafe-inline'` from `script-src` if required by compliance audits.
-4. **Demo Mode Flag:** Ensure `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` is omitted or `"false"` in production customer builds so demo cards and the demo password never appear.
+### Technical, Security & Operational Limitations
+1. **In-Memory Rate Limiting Scope:** [backend/src/middleware/rateLimit.ts](backend/src/middleware/rateLimit.ts) enforces IP + normalized-email fixed windows in bounded per-instance memory (`Map`). Because Vercel Serverless Functions execute across independent cold/warm instances, rate-limit counters are not distributed globally across concurrent instances. Upgrade to a shared distributed store (e.g., Upstash Redis / Vercel KV) for commercial scale.
+2. **Client JWT Token Storage:** The Next.js SPA stores the JWT Bearer token in browser `localStorage` (`bfcc_auth_token`) rather than `HttpOnly` cookies. Migrate to `HttpOnly; Secure; SameSite=Lax` cookies with CSRF protection before commercial multi-tenant launch.
+3. **CSP `'unsafe-inline'` Directives:** [frontend/next.config.ts](frontend/next.config.ts) enforces `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Content-Security-Policy`, while currently permitting `'unsafe-inline'` in `script-src` (required for Next.js App Router inline RSC payload bootstrap scripts) and `style-src` (required for Recharts, Radix UI, and Sonner inline style attributes). Moving to per-request dynamic nonces via Next.js middleware removes `'unsafe-inline'` from `script-src`.
+4. **Non-Fatal Neon `sslmode` Driver Warning:** Production Vercel `DATABASE_URL` / `DIRECT_URL` retain `sslmode=require`, which causes `pg` (`^8.14.1`) to emit a non-fatal `SECURITY WARNING` to `stderr` on serverless cold starts noting its upcoming `pg@9` alias change. Using `sslmode=verify-full` is verified compatible with Neon, `pg@8.14.1`, and `@prisma/adapter-pg` without warnings.
+5. **Major Dependency Upgrades Deferred:** Semver-major and breaking minor upgrades listed in the roadmap below were intentionally deferred to preserve API and runtime stability.
+6. **Preview Environment Configuration Pending:** Vercel `Preview` environment variables remain unset on both `student-management-backend` and `student-management-frontend` until an isolated Neon preview database branch and separate preview secrets are provisioned.
+7. **Demo Mode Feature Flag:** `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` is enabled strictly for the public evaluation deployment; omit or set it to `"false"` in customer production builds so demo cards and demo password notes do not appear.
 
 ---
 
