@@ -163,7 +163,7 @@ export default function AdmissionsPage() {
   const [appCourseFilter, setAppCourseFilter] = useState("ALL");
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   // Enquiry modal
   const [inqModalOpen, setInqModalOpen] = useState(false);
@@ -278,20 +278,11 @@ export default function AdmissionsPage() {
       setCourses(crsRes.data);
       setBatches(bRes.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.admissions.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [
-    token,
-    allowed,
-    inqStatusFilter,
-    inqSourceFilter,
-    appStatusFilter,
-    appCourseFilter,
-    apiErrorMessage,
-    t.admissions.loadFailed,
-  ]);
+  }, [token, allowed, inqStatusFilter, inqSourceFilter, appStatusFilter, appCourseFilter]);
 
   useEffect(() => {
     void loadData();
@@ -858,7 +849,10 @@ export default function AdmissionsPage() {
           </div>
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadData()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.admissions.loadFailed)}
+              onRetry={() => void loadData()}
+            />
           ) : null}
 
           {tab === "enquiries" ? (

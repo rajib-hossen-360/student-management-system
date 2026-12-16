@@ -160,8 +160,11 @@ export default function ExamsPage() {
   const [meritData, setMeritData] = useState<ExamMeritListData | null>(null);
   const [meritLoading, setMeritLoading] = useState(false);
 
+  const langRef = useRef({ apiErrorMessage, t });
+  langRef.current = { apiErrorMessage, t };
+
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   // Create/Edit Exam Modal
   const [examModalOpen, setExamModalOpen] = useState(false);
@@ -242,22 +245,11 @@ export default function ExamsPage() {
         return (isPortalViewer ? firstPub : eRes.data[0])?.id ?? "";
       });
     } catch (err) {
-      setError(apiErrorMessage(err, t.exams.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [
-    token,
-    user,
-    courseFilter,
-    statusFilter,
-    studentFilter,
-    isStaff,
-    canManageMarks,
-    isPortalViewer,
-    apiErrorMessage,
-    t.exams.loadFailed,
-  ]);
+  }, [token, user, courseFilter, statusFilter, studentFilter, isStaff, canManageMarks, isPortalViewer]);
 
   useEffect(() => {
     void loadExamsAndMeta();
@@ -282,17 +274,13 @@ export default function ExamsPage() {
       }
       setMarksDraft(next);
     } catch (err) {
-      toast.error(apiErrorMessage(err, t.exams.loadSheetFailed));
+      toast.error(
+        langRef.current.apiErrorMessage(err, langRef.current.t.exams.loadSheetFailed)
+      );
     } finally {
       setSheetLoading(false);
     }
-  }, [
-    token,
-    canManageMarks,
-    selectedExamId,
-    apiErrorMessage,
-    t.exams.loadSheetFailed,
-  ]);
+  }, [token, canManageMarks, selectedExamId]);
 
   const loadMeritList = useCallback(async () => {
     if (!token || !selectedExamId) return;
@@ -731,7 +719,7 @@ export default function ExamsPage() {
 
           {error ? (
             <ErrorState
-              message={error}
+              message={apiErrorMessage(error.err, t.exams.loadFailed)}
               onRetry={() => void loadExamsAndMeta()}
             />
           ) : null}

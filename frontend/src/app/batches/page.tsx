@@ -84,7 +84,7 @@ export default function BatchesPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BatchItem | null>(null);
@@ -136,19 +136,11 @@ export default function BatchesPage() {
       setCourses(cRes.data);
       setTeachers(tRes.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.batches.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [
-    token,
-    user,
-    courseFilter,
-    statusFilter,
-    canEdit,
-    apiErrorMessage,
-    t.batches.loadFailed,
-  ]);
+  }, [token, user, courseFilter, statusFilter, canEdit]);
 
   useEffect(() => {
     void loadData();
@@ -387,7 +379,10 @@ export default function BatchesPage() {
           </div>
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadData()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.batches.loadFailed)}
+              onRetry={() => void loadData()}
+            />
           ) : (
             <DataTable
               data={batches}

@@ -112,7 +112,10 @@ export default function AttendancePage() {
 
   const [report, setReport] = useState<AttendanceReportData | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    err: unknown;
+    kind: "sheet" | "history" | "report";
+  } | null>(null);
 
   useEffect(() => {
     setTab(canMark ? "mark" : "history");
@@ -195,18 +198,11 @@ export default function AttendancePage() {
       }
       setMarksMap(nextMarks);
     } catch (err) {
-      setError(apiErrorMessage(err, t.attendance.loadSheetFailed));
+      setError({ err, kind: "sheet" });
     } finally {
       setSheetLoading(false);
     }
-  }, [
-    token,
-    canMark,
-    selectedBatchId,
-    selectedDate,
-    apiErrorMessage,
-    t.attendance.loadSheetFailed,
-  ]);
+  }, [token, canMark, selectedBatchId, selectedDate]);
 
   useEffect(() => {
     if (tab === "mark") {
@@ -244,7 +240,7 @@ export default function AttendancePage() {
       );
       setHistory(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.attendance.loadHistoryFailed));
+      setError({ err, kind: "history" });
     } finally {
       setHistoryLoading(false);
     }
@@ -256,8 +252,6 @@ export default function AttendancePage() {
     historyStatusFilter,
     historyFrom,
     historyTo,
-    apiErrorMessage,
-    t.attendance.loadHistoryFailed,
   ]);
 
   const loadReport = useCallback(async () => {
@@ -288,20 +282,11 @@ export default function AttendancePage() {
       );
       setReport(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.attendance.loadReportFailed));
+      setError({ err, kind: "report" });
     } finally {
       setReportLoading(false);
     }
-  }, [
-    token,
-    user,
-    historyBatchFilter,
-    historyStudentFilter,
-    historyFrom,
-    historyTo,
-    apiErrorMessage,
-    t.attendance.loadReportFailed,
-  ]);
+  }, [token, user, historyBatchFilter, historyStudentFilter, historyFrom, historyTo]);
 
   useEffect(() => {
     if (tab === "history") void loadHistory();
@@ -420,7 +405,14 @@ export default function AttendancePage() {
 
           {error ? (
             <ErrorState
-              message={error}
+              message={apiErrorMessage(
+                error.err,
+                error.kind === "sheet"
+                  ? t.attendance.loadSheetFailed
+                  : error.kind === "history"
+                    ? t.attendance.loadHistoryFailed
+                    : t.attendance.loadReportFailed
+              )}
               onRetry={() => {
                 if (tab === "mark") void loadSheet();
                 else if (tab === "history") void loadHistory();

@@ -67,7 +67,7 @@ export default function PlatformOverviewPage() {
   } = useLanguage();
   const [data, setData] = useState<PlatformOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
   const [toggleTarget, setToggleTarget] = useState<
     PlatformOverviewResponse["tenants"][number] | null
   >(null);
@@ -84,11 +84,11 @@ export default function PlatformOverviewPage() {
       );
       setData(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.platform.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, user?.role, apiErrorMessage, t.platform.loadFailed]);
+  }, [token, user?.role]);
 
   useEffect(() => {
     void fetchOverview();
@@ -124,7 +124,10 @@ export default function PlatformOverviewPage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void fetchOverview()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.platform.loadFailed)}
+            onRetry={() => void fetchOverview()}
+          />
         ) : data ? (
           <div className="space-y-6">
             <PageHeader

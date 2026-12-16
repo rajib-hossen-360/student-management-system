@@ -822,7 +822,7 @@ export default function DashboardPage() {
   const { t, apiErrorMessage } = useLanguage();
   const [data, setData] = useState<DashboardOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const fetchDashboard = useCallback(async () => {
     if (!token || !user || user.role === "SUPER_ADMIN") return;
@@ -835,11 +835,11 @@ export default function DashboardPage() {
       );
       setData(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.dashboard.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, user, apiErrorMessage, t.dashboard.loadFailed]);
+  }, [token, user]);
 
   useEffect(() => {
     void fetchDashboard();
@@ -859,7 +859,10 @@ export default function DashboardPage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void fetchDashboard()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.dashboard.loadFailed)}
+            onRetry={() => void fetchDashboard()}
+          />
         ) : data ? (
           <>
             {(data.role === "CENTER_OWNER" || data.role === "ADMIN_STAFF") && (

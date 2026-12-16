@@ -40,7 +40,7 @@ export default function CourseDetailPage() {
   const { t, fmtCurrency, fmtNumber, apiErrorMessage } = useLanguage();
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const loadCourse = useCallback(async () => {
     if (!token || !id) return;
@@ -50,11 +50,11 @@ export default function CourseDetailPage() {
       const res = await apiFetch<CourseDetail>(`/courses/${id}`, { token });
       setCourse(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.courses.loadDetailFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, id, apiErrorMessage, t.courses.loadDetailFailed]);
+  }, [token, id]);
 
   useEffect(() => {
     void loadCourse();
@@ -66,7 +66,10 @@ export default function CourseDetailPage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void loadCourse()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.courses.loadDetailFailed)}
+            onRetry={() => void loadCourse()}
+          />
         ) : course ? (
           <div className="space-y-6">
             <PageHeader

@@ -35,7 +35,7 @@ export default function TeacherProfilePage() {
   const { t, fmtDate, fmtNumber, dayLabel, apiErrorMessage } = useLanguage();
   const [teacher, setTeacher] = useState<TeacherDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const loadTeacher = useCallback(async () => {
     if (!token || !id) return;
@@ -45,11 +45,11 @@ export default function TeacherProfilePage() {
       const res = await apiFetch<TeacherDetail>(`/teachers/${id}`, { token });
       setTeacher(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.teachers.loadDetailFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, id, apiErrorMessage, t.teachers.loadDetailFailed]);
+  }, [token, id]);
 
   useEffect(() => {
     void loadTeacher();
@@ -61,7 +61,10 @@ export default function TeacherProfilePage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void loadTeacher()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.teachers.loadDetailFailed)}
+            onRetry={() => void loadTeacher()}
+          />
         ) : teacher ? (
           <div className="space-y-6">
             <PageHeader

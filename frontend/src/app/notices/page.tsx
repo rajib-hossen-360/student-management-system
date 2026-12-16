@@ -103,7 +103,7 @@ export default function NoticesPage() {
   >("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<NoticeItem | null>(null);
@@ -152,21 +152,11 @@ export default function NoticesPage() {
       );
       setNotices(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.notices.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [
-    token,
-    user,
-    categoryFilter,
-    audienceFilter,
-    publishedFilter,
-    search,
-    canManage,
-    apiErrorMessage,
-    t.notices.loadFailed,
-  ]);
+  }, [token, user, categoryFilter, audienceFilter, publishedFilter, search, canManage]);
 
   useEffect(() => {
     void loadNotices();
@@ -374,7 +364,10 @@ export default function NoticesPage() {
           {loading ? (
             <DashboardSkeleton />
           ) : error ? (
-            <ErrorState message={error} onRetry={() => void loadNotices()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.notices.loadFailed)}
+              onRetry={() => void loadNotices()}
+            />
           ) : notices.length === 0 ? (
             <EmptyState
               title={t.notices.emptyTitle}

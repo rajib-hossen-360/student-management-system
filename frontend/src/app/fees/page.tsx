@@ -141,7 +141,7 @@ export default function FeesPage() {
   const [search, setSearch] = useState("");
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   // Modals
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -223,7 +223,7 @@ export default function FeesPage() {
       setSummary(sRes.data);
       setCourses(cRes.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.fees.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
@@ -237,8 +237,6 @@ export default function FeesPage() {
     methodFilter,
     search,
     isStaff,
-    apiErrorMessage,
-    t.fees.loadFailed,
   ]);
 
   useEffect(() => {
@@ -496,7 +494,10 @@ export default function FeesPage() {
           ) : null}
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadData()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.fees.loadFailed)}
+              onRetry={() => void loadData()}
+            />
           ) : null}
 
           {tab === "ledger" ? (

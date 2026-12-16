@@ -126,7 +126,7 @@ export default function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<StudentItem | null>(null);
@@ -196,7 +196,7 @@ export default function StudentsPage() {
       setCourses(cRes.data);
       setGuardianOptions(gRes.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.students.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
@@ -207,8 +207,6 @@ export default function StudentsPage() {
     batchFilter,
     statusFilter,
     user?.role,
-    apiErrorMessage,
-    t.students.loadFailed,
   ]);
 
   useEffect(() => {
@@ -510,7 +508,10 @@ export default function StudentsPage() {
           </div>
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadData()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.students.loadFailed)}
+              onRetry={() => void loadData()}
+            />
           ) : (
             <DataTable
               data={students}

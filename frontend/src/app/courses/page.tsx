@@ -68,7 +68,7 @@ export default function CoursesPage() {
     "all" | "active" | "inactive"
   >("all");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CourseItem | null>(null);
@@ -105,11 +105,11 @@ export default function CoursesPage() {
       );
       setCourses(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.courses.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, user, statusFilter, apiErrorMessage, t.courses.loadFailed]);
+  }, [token, user, statusFilter]);
 
   useEffect(() => {
     void loadCourses();
@@ -339,7 +339,10 @@ export default function CoursesPage() {
           </div>
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadCourses()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.courses.loadFailed)}
+              onRetry={() => void loadCourses()}
+            />
           ) : (
             <DataTable
               data={courses}

@@ -67,7 +67,7 @@ export default function StudentProfilePage() {
     Array<{ id: string; name: string; email: string }>
   >([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [batchIdDraft, setBatchIdDraft] = useState("");
@@ -114,12 +114,12 @@ export default function StudentProfilePage() {
       setBatches(bRes.data);
       setGuardianOptions(gRes.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.students.loadProfileFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, id, canEdit, apiErrorMessage, t.students.loadProfileFailed]);
+  }, [token, id, canEdit]);
 
   useEffect(() => {
     void loadProfile();
@@ -218,7 +218,10 @@ export default function StudentProfilePage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void loadProfile()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.students.loadProfileFailed)}
+            onRetry={() => void loadProfile()}
+          />
         ) : student ? (
           <div className="space-y-6">
             <PageHeader

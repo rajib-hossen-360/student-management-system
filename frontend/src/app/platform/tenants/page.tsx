@@ -32,7 +32,7 @@ export default function PlatformTenantsPage() {
     "all" | "active" | "inactive"
   >("all");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
   const [selectedTenant, setSelectedTenant] =
     useState<PlatformTenantItem | null>(null);
   const [planDraft, setPlanDraft] = useState<SubscriptionPlan>("COMPLETE");
@@ -53,11 +53,11 @@ export default function PlatformTenantsPage() {
       );
       setTenants(res.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.platform.loadTenantsFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, user?.role, statusFilter, apiErrorMessage, t.platform.loadTenantsFailed]);
+  }, [token, user?.role, statusFilter]);
 
   useEffect(() => {
     void loadTenants();
@@ -200,7 +200,10 @@ export default function PlatformTenantsPage() {
           />
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadTenants()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.platform.loadTenantsFailed)}
+              onRetry={() => void loadTenants()}
+            />
           ) : (
             <DataTable
               data={tenants}

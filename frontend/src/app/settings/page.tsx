@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -53,7 +53,7 @@ export default function SettingsPage() {
   const { t, apiErrorMessage } = useLanguage();
   const [tenant, setTenant] = useState<InstitutionSettings | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const settingsSchema = useMemo(
     () =>
@@ -108,6 +108,9 @@ export default function SettingsPage() {
     },
   });
 
+  const resetFormRef = useRef(form.reset);
+  resetFormRef.current = form.reset;
+
   const loadSettings = useCallback(async () => {
     if (!token || user?.role !== "CENTER_OWNER") return;
     setLoading(true);
@@ -118,7 +121,7 @@ export default function SettingsPage() {
       });
       const d = res.data;
       setTenant(d);
-      form.reset({
+      resetFormRef.current({
         name: d.name,
         tagline: d.tagline ?? "",
         phone: d.phone ?? "",
@@ -137,11 +140,11 @@ export default function SettingsPage() {
         youtube: d.websiteConfig?.socialLinks?.youtube ?? "",
       });
     } catch (err) {
-      setError(apiErrorMessage(err, t.settings.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, user?.role, form, apiErrorMessage, t.settings.loadFailed]);
+  }, [token, user?.role]);
 
   useEffect(() => {
     void loadSettings();
@@ -190,7 +193,10 @@ export default function SettingsPage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void loadSettings()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.settings.loadFailed)}
+            onRetry={() => void loadSettings()}
+          />
         ) : tenant ? (
           <div className="space-y-6">
             <PageHeader

@@ -92,7 +92,7 @@ export default function TeachersPage() {
   const [batches, setBatches] = useState<BatchItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<TeacherItem | null>(null);
@@ -129,11 +129,11 @@ export default function TeachersPage() {
       setTeachers(tRes.data);
       setBatches(bRes.data);
     } catch (err) {
-      setError(apiErrorMessage(err, t.teachers.loadFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, user, statusFilter, apiErrorMessage, t.teachers.loadFailed]);
+  }, [token, user, statusFilter]);
 
   useEffect(() => {
     void loadData();
@@ -375,7 +375,10 @@ export default function TeachersPage() {
           </div>
 
           {error ? (
-            <ErrorState message={error} onRetry={() => void loadData()} />
+            <ErrorState
+              message={apiErrorMessage(error.err, t.teachers.loadFailed)}
+              onRetry={() => void loadData()}
+            />
           ) : (
             <DataTable
               data={teachers}

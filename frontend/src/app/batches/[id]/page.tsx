@@ -92,7 +92,7 @@ export default function BatchDetailPage() {
   const [removing, setRemoving] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ err: unknown } | null>(null);
 
   const loadBatch = useCallback(async () => {
     if (
@@ -132,11 +132,11 @@ export default function BatchDetailPage() {
         }))
       );
     } catch (err) {
-      setError(apiErrorMessage(err, t.batches.loadDetailFailed));
+      setError({ err });
     } finally {
       setLoading(false);
     }
-  }, [token, id, user, canEdit, apiErrorMessage, t.batches.loadDetailFailed]);
+  }, [token, id, user, canEdit]);
 
   useEffect(() => {
     void loadBatch();
@@ -262,7 +262,10 @@ export default function BatchDetailPage() {
         {loading ? (
           <DashboardSkeleton />
         ) : error ? (
-          <ErrorState message={error} onRetry={() => void loadBatch()} />
+          <ErrorState
+            message={apiErrorMessage(error.err, t.batches.loadDetailFailed)}
+            onRetry={() => void loadBatch()}
+          />
         ) : batch ? (
           <div className="space-y-6">
             <PageHeader
