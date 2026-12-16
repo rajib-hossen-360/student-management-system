@@ -33,35 +33,49 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import type { TranslationDictionary } from "@/i18n/types";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useLanguage } from "@/providers/language-provider";
 import type { BatchItem, CourseItem, TeacherItem } from "@/types/phase4";
 
-const batchSchema = z
-  .object({
-    name: z.string().trim().min(2, "Batch name is required").max(120),
-    courseId: z.string().min(1, "Course is required"),
-    teacherId: z.string().optional(),
-    scheduleDays: z.string().trim().min(2, "Schedule days required"),
-    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm"),
-    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm"),
-    room: z.string().trim().max(60).optional(),
-    maxCapacity: z.coerce.number().int().min(1).max(500),
-    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
-    status: z.enum(["UPCOMING", "ACTIVE", "COMPLETED", "ARCHIVED"]),
-  })
-  .refine((v) => v.startTime < v.endTime, {
-    message: "End time must be after start time",
-    path: ["endTime"],
-  });
+function buildBatchSchema(t: TranslationDictionary) {
+  return z
+    .object({
+      name: z.string().trim().min(2, t.common.validation.minChars(2)).max(120),
+      courseId: z.string().min(1, t.common.validation.selectCourse),
+      teacherId: z.string().optional(),
+      scheduleDays: z.string().trim().min(2, t.common.validation.required),
+      startTime: z
+        .string()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d$/, t.common.validation.invalidTime),
+      endTime: z
+        .string()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d$/, t.common.validation.invalidTime),
+      room: z.string().trim().max(60).optional(),
+      maxCapacity: z.coerce.number().int().min(1).max(500),
+      startDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, t.common.validation.invalidDate),
+      status: z.enum(["UPCOMING", "ACTIVE", "COMPLETED", "ARCHIVED"]),
+    })
+    .refine((v) => v.startTime < v.endTime, {
+      message: t.common.validation.endTimeAfterStart,
+      path: ["endTime"],
+    });
+}
 
-type BatchFormValues = z.infer<typeof batchSchema>;
+type BatchFormValues = z.infer<ReturnType<typeof buildBatchSchema>>;
 
 export default function BatchesPage() {
   const { user, token } = useAuth();
+  const { t, fmtNumber, fmtPercent, statusLabel, apiErrorMessage } =
+    useLanguage();
   const canEdit =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
   const isOwner = user?.role === "CENTER_OWNER";
+
+  const batchSchema = useMemo(() => buildBatchSchema(t), [t]);
 
   const [batches, setBatches] = useState<BatchItem[]>([]);
   const [courses, setCourses] = useState<CourseItem[]>([]);
@@ -122,13 +136,19 @@ export default function BatchesPage() {
       setCourses(cRes.data);
       setTeachers(tRes.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load batches"
-      );
+      setError(apiErrorMessage(err, t.batches.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user, courseFilter, statusFilter, canEdit]);
+  }, [
+    token,
+    user,
+    courseFilter,
+    statusFilter,
+    canEdit,
+    apiErrorMessage,
+    t.batches.loadFailed,
+  ]);
 
   useEffect(() => {
     void loadData();
@@ -182,21 +202,19 @@ export default function BatchesPage() {
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Batch updated successfully");
+        toast.success(t.batches.updatedToast);
       } else {
         await apiFetch("/batches", {
           method: "POST",
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Batch created with auto Batch Code");
+        toast.success(t.batches.createdToast);
       }
       setFormOpen(false);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save batch"
-      );
+      toast.error(apiErrorMessage(err, t.batches.saveFailed));
     }
   }
 
@@ -208,13 +226,11 @@ export default function BatchesPage() {
         method: "DELETE",
         token,
       });
-      toast.success(`${archiveTarget.name} archived`);
+      toast.success(t.batches.archivedToast(archiveTarget.name));
       setArchiveTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to archive batch"
-      );
+      toast.error(apiErrorMessage(err, t.batches.archiveFailed));
     } finally {
       setArchiving(false);
     }
@@ -230,7 +246,7 @@ export default function BatchesPage() {
   const columns: DataTableColumn<BatchItem>[] = [
     {
       key: "batch",
-      header: "Batch",
+      header: t.batches.colBatch,
       render: (b) => (
         <div>
           <Link
@@ -245,54 +261,62 @@ export default function BatchesPage() {
     },
     {
       key: "course",
-      header: "Course",
+      header: t.batches.colCourse,
       render: (b) => b.course.name,
     },
     {
       key: "teacher",
-      header: "Lead Teacher",
-      render: (b) => b.teacher?.fullName || "Unassigned",
+      header: t.batches.colLeadTeacher,
+      render: (b) => b.teacher?.fullName || t.courses.unassigned,
     },
     {
       key: "schedule",
-      header: "Schedule",
+      header: t.batches.colSchedule,
       render: (b) => (
         <div className="text-xs text-slate-600">
           <p className="font-medium text-slate-800">{b.scheduleDays}</p>
           <p>
-            {b.startTime}–{b.endTime} • {b.room || "TBA"}
+            {b.startTime}–{b.endTime} • {b.room || t.common.tba}
           </p>
         </div>
       ),
     },
     {
       key: "enrollment",
-      header: "Seats",
+      header: t.batches.colSeats,
       render: (b) => (
         <span className="text-xs font-medium text-slate-700">
-          {b._count.studentBatches} / {b.maxCapacity}
+          {t.batches.seatsUsed(
+            fmtNumber(b._count.studentBatches),
+            fmtNumber(b.maxCapacity)
+          )}
         </span>
       ),
     },
     {
       key: "status",
-      header: "Status",
+      header: t.common.status,
       render: (b) => <StatusBadge status={b.status} />,
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
       render: (b) => (
         <div className="flex justify-end gap-1">
           <Button size="sm" variant="outline" asChild>
             <Link href={`/batches/${b.id}`}>
               <Eye className="h-3.5 w-3.5" />
-              Routine
+              {t.nav.routine}
             </Link>
           </Button>
           {canEdit ? (
-            <Button size="sm" variant="ghost" onClick={() => openEdit(b)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              title={t.common.edit}
+              onClick={() => openEdit(b)}
+            >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
           ) : null}
@@ -300,6 +324,7 @@ export default function BatchesPage() {
             <Button
               size="sm"
               variant="ghost"
+              title={t.common.archive}
               className="text-rose-600 hover:text-rose-700"
               onClick={() => setArchiveTarget(b)}
             >
@@ -311,6 +336,9 @@ export default function BatchesPage() {
     },
   ];
 
+  const occupiedPct =
+    stats.capacity > 0 ? Math.round((stats.enrolled / stats.capacity) * 100) : 0;
+
   return (
     <RoleGuard
       allowedRoles={["CENTER_OWNER", "ADMIN_STAFF", "TEACHER", "STUDENT"]}
@@ -318,13 +346,13 @@ export default function BatchesPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Batches & Class Routine"
-            description="Manage cohorts, teacher assignments, seat capacity, and weekly timetables."
+            title={t.batches.pageTitle}
+            description={t.batches.pageDesc}
             actions={
               canEdit ? (
                 <Button onClick={openCreate}>
                   <Plus className="h-4 w-4" />
-                  Create Batch
+                  {t.batches.createBatch}
                 </Button>
               ) : null
             }
@@ -332,31 +360,27 @@ export default function BatchesPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
-              title="Visible Batches"
-              value={stats.total}
+              title={t.batches.totalBatches}
+              value={fmtNumber(stats.total)}
               icon={Layers}
               tone="indigo"
             />
             <StatCard
-              title="Active Batches"
-              value={stats.active}
+              title={t.batches.activeCohorts}
+              value={fmtNumber(stats.active)}
               icon={CheckCircle2}
               tone="emerald"
             />
             <StatCard
-              title="Total Enrollments"
-              value={stats.enrolled}
+              title={t.batches.enrolledSeats}
+              value={fmtNumber(stats.enrolled)}
               icon={Users}
               tone="amber"
             />
             <StatCard
-              title="Seat Capacity"
-              value={stats.capacity}
-              subtitle={`${
-                stats.capacity > 0
-                  ? Math.round((stats.enrolled / stats.capacity) * 100)
-                  : 0
-              }% occupied`}
+              title={t.batches.totalCapacity}
+              value={fmtNumber(stats.capacity)}
+              subtitle={t.batches.occupiedRate(fmtPercent(occupiedPct))}
               icon={Layers}
               tone="slate"
             />
@@ -370,12 +394,14 @@ export default function BatchesPage() {
               columns={columns}
               keyExtractor={(b) => b.id}
               isLoading={loading}
-              searchPlaceholder="Search batch name, code, or room..."
+              searchPlaceholder={t.batches.searchPlaceholder}
               searchFilter={(b, q) =>
                 b.name.toLowerCase().includes(q) ||
                 b.code.toLowerCase().includes(q) ||
                 b.course.name.toLowerCase().includes(q)
               }
+              emptyTitle={t.batches.emptyTitle}
+              emptyDescription={t.batches.emptyDesc}
               toolbarExtra={
                 <div className="flex flex-wrap gap-2">
                   {courses.length > 0 ? (
@@ -384,7 +410,7 @@ export default function BatchesPage() {
                       onChange={(e) => setCourseFilter(e.target.value)}
                       className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                     >
-                      <option value="ALL">All Courses</option>
+                      <option value="ALL">{t.common.allCourses}</option>
                       {courses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -397,10 +423,12 @@ export default function BatchesPage() {
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                   >
-                    <option value="ALL">All Statuses</option>
-                    <option value="ACTIVE">Active</option>
-                    <option value="UPCOMING">Upcoming</option>
-                    <option value="COMPLETED">Completed</option>
+                    <option value="ALL">{t.common.allStatuses}</option>
+                    <option value="ACTIVE">{statusLabel("ACTIVE")}</option>
+                    <option value="UPCOMING">{statusLabel("UPCOMING")}</option>
+                    <option value="COMPLETED">
+                      {statusLabel("COMPLETED")}
+                    </option>
                   </select>
                 </div>
               }
@@ -412,23 +440,23 @@ export default function BatchesPage() {
           <DialogContent className="max-w-xl">
             <DialogHeader>
               <DialogTitle>
-                {editing ? `Edit ${editing.name}` : "Create New Batch"}
+                {editing
+                  ? `${t.batches.editModalTitle}: ${editing.name}`
+                  : t.batches.createModalTitle}
               </DialogTitle>
               <DialogDescription>
-                {editing
-                  ? `Batch Code: ${editing.code}`
-                  : "Batch code (BCH-XXX) will be generated automatically."}
+                {editing ? editing.code : t.batches.modalDesc}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Batch Name *
+                    {t.batches.batchName}
                   </label>
                   <Input
                     {...form.register("name")}
-                    placeholder="e.g. HSC Science Evening C"
+                    placeholder="HSC Science Evening C"
                   />
                   {form.formState.errors.name ? (
                     <p className="text-xs text-rose-600">
@@ -438,42 +466,47 @@ export default function BatchesPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Course *
+                    {t.batches.course}
                   </label>
                   <select
                     {...form.register("courseId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="">Select course...</option>
+                    <option value="">{t.common.selectOption}</option>
                     {courses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
                   </select>
+                  {form.formState.errors.courseId ? (
+                    <p className="text-xs text-rose-600">
+                      {form.formState.errors.courseId.message}
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Lead Teacher
+                    {t.batches.leadTeacher}
                   </label>
                   <select
                     {...form.register("teacherId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="">Unassigned</option>
-                    {teachers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.fullName} ({t.employeeCode})
+                    <option value="">{t.courses.unassigned}</option>
+                    {teachers.map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.fullName} ({tr.employeeCode})
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Schedule Days *
+                    {t.batches.scheduleDays}
                   </label>
                   <Input
                     {...form.register("scheduleDays")}
@@ -485,13 +518,13 @@ export default function BatchesPage() {
               <div className="grid gap-3 sm:grid-cols-4">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Start *
+                    {t.batches.startTime}
                   </label>
                   <Input type="time" {...form.register("startTime")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    End *
+                    {t.batches.endTime}
                   </label>
                   <Input type="time" {...form.register("endTime")} />
                   {form.formState.errors.endTime ? (
@@ -502,13 +535,13 @@ export default function BatchesPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Room
+                    {t.batches.room}
                   </label>
                   <Input {...form.register("room")} placeholder="Room 201" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Capacity
+                    {t.batches.maxCapacity}
                   </label>
                   <Input type="number" {...form.register("maxCapacity")} />
                 </div>
@@ -517,22 +550,24 @@ export default function BatchesPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Start Date *
+                    {t.batches.startDate}
                   </label>
                   <Input type="date" {...form.register("startDate")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Status
+                    {t.common.status}
                   </label>
                   <select
                     {...form.register("status")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="ACTIVE">Active</option>
-                    <option value="UPCOMING">Upcoming</option>
-                    <option value="COMPLETED">Completed</option>
-                    <option value="ARCHIVED">Archived</option>
+                    <option value="ACTIVE">{statusLabel("ACTIVE")}</option>
+                    <option value="UPCOMING">{statusLabel("UPCOMING")}</option>
+                    <option value="COMPLETED">
+                      {statusLabel("COMPLETED")}
+                    </option>
+                    <option value="ARCHIVED">{statusLabel("ARCHIVED")}</option>
                   </select>
                 </div>
               </div>
@@ -543,14 +578,14 @@ export default function BatchesPage() {
                   variant="outline"
                   onClick={() => setFormOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editing
-                      ? "Save Changes"
-                      : "Create Batch"}
+                      ? t.common.saveChanges
+                      : t.batches.createModalTitle}
                 </Button>
               </DialogFooter>
             </form>
@@ -562,9 +597,12 @@ export default function BatchesPage() {
           onOpenChange={(open) => {
             if (!open) setArchiveTarget(null);
           }}
-          title="Archive Batch?"
-          description={`Archiving ${archiveTarget?.name} removes it from active batch rosters while preserving attendance and examination records.`}
-          confirmLabel="Archive"
+          title={t.batches.archiveTitle}
+          description={t.batches.archiveDesc(
+            archiveTarget?.name ?? "",
+            archiveTarget?.code ?? ""
+          )}
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchive}

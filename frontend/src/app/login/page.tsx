@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,6 +15,7 @@ import {
   Lock,
   ShieldCheck,
 } from "lucide-react";
+import { LanguageSwitcher } from "@/components/shared/language-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,27 +26,35 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ApiClientError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { DEMO_ACCOUNTS, getDefaultRouteForRole } from "@/lib/rbac";
+import { useLanguage } from "@/providers/language-provider";
 import type { UserRole } from "@/types";
 
-const loginSchema = z.object({
-  email: z.string().trim().email("Please enter a valid email address"),
-  password: z.string().min(1, "Password is required"),
-});
-
-type LoginValues = z.infer<typeof loginSchema>;
+interface LoginValues {
+  email: string;
+  password: string;
+}
 
 const DEMO_PASSWORD =
   process.env.NEXT_PUBLIC_DEMO_PASSWORD || "Demo@2026!";
 
 export default function LoginPage() {
   const { user, isLoading, login } = useAuth();
+  const { t, roleLabel, apiErrorMessage } = useLanguage();
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeDemoRole, setActiveDemoRole] = useState<UserRole | null>(null);
+
+  const loginSchema = useMemo(
+    () =>
+      z.object({
+        email: z.string().trim().email(t.common.validation.invalidEmail),
+        password: z.string().min(1, t.common.validation.required),
+      }),
+    [t]
+  );
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -62,13 +71,10 @@ export default function LoginPage() {
     setAuthError(null);
     try {
       const signedInUser = await login(email, password);
-      toast.success(`Signed in as ${signedInUser.name}`);
+      toast.success(t.login.signedInToast(signedInUser.name));
       router.replace(getDefaultRouteForRole(signedInUser.role));
     } catch (error) {
-      const msg =
-        error instanceof ApiClientError
-          ? error.message
-          : "Unable to sign in. Verify the backend server is running.";
+      const msg = apiErrorMessage(error, t.login.unableToSignIn);
       setAuthError(msg);
       toast.error(msg);
     }
@@ -93,23 +99,26 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">
+        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
+          <Link href="/" className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">
               BF
             </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-900">
-                Bright Future Coaching Center
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-slate-900">
+                {t.brand.centerName}
               </p>
-              <p className="text-[11px] text-slate-500">
-                Multi-Tenant Coaching Management Demo
+              <p className="truncate text-[11px] text-slate-500">
+                {t.brand.multiTenantDemo}
               </p>
             </div>
           </Link>
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/">Back to Website</Link>
-          </Button>
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <LanguageSwitcher />
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/">{t.login.backToWebsite}</Link>
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -119,14 +128,11 @@ export default function LoginPage() {
           <Card className="lg:col-span-5">
             <CardHeader className="space-y-1.5 pb-4">
               <div className="flex items-center gap-2 text-xs font-medium text-indigo-600">
-                <ShieldCheck className="h-4 w-4" />
-                <span>Backend-Verified JWT Authentication</span>
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span>{t.login.authBadge}</span>
               </div>
-              <CardTitle className="text-xl">Sign in to your account</CardTitle>
-              <CardDescription>
-                Enter your credentials or select a demo role card to test RBAC
-                and multi-tenant isolation.
-              </CardDescription>
+              <CardTitle className="text-xl">{t.login.title}</CardTitle>
+              <CardDescription>{t.login.description}</CardDescription>
             </CardHeader>
             <CardContent>
               {authError ? (
@@ -139,12 +145,12 @@ export default function LoginPage() {
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-700">
-                    Email Address
+                    {t.login.emailLabel}
                   </label>
                   <Input
                     type="email"
                     autoComplete="email"
-                    placeholder="owner@brightfuture.demo"
+                    placeholder={t.login.emailPlaceholder}
                     {...form.register("email")}
                   />
                   {form.formState.errors.email ? (
@@ -156,13 +162,13 @@ export default function LoginPage() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-700">
-                    Password
+                    {t.login.passwordLabel}
                   </label>
                   <div className="relative">
                     <Input
                       type={showPassword ? "text" : "password"}
                       autoComplete="current-password"
-                      placeholder="Enter password"
+                      placeholder={t.login.passwordPlaceholder}
                       className="pr-10"
                       {...form.register("password")}
                     />
@@ -170,7 +176,11 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => setShowPassword((s) => !s)}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-label={
+                        showPassword
+                          ? t.login.hidePassword
+                          : t.login.showPassword
+                      }
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" />
@@ -192,18 +202,22 @@ export default function LoginPage() {
                   disabled={form.formState.isSubmitting || activeDemoRole !== null}
                 >
                   <Lock className="h-4 w-4" />
-                  {form.formState.isSubmitting ? "Signing in..." : "Sign In"}
+                  {form.formState.isSubmitting
+                    ? t.login.signingIn
+                    : t.login.signIn}
                 </Button>
               </form>
 
               <div className="mt-5 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                <p className="font-medium text-slate-800">Demo Credentials Note</p>
+                <p className="font-medium text-slate-800">
+                  {t.login.demoNoteTitle}
+                </p>
                 <p className="mt-1">
-                  All 6 demo accounts use seeded bcrypt hashes verified via{" "}
+                  {t.login.demoNotePrefix}{" "}
                   <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
                     POST /api/v1/auth/login
                   </code>
-                  . Default demo password:{" "}
+                  . {t.login.demoNotePasswordLabel}{" "}
                   <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
                     {DEMO_PASSWORD}
                   </code>
@@ -216,17 +230,17 @@ export default function LoginPage() {
           <div className="lg:col-span-7 space-y-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">
-                One-Click Demo Role Sign-In
+                {t.login.demoSectionTitle}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Select any role below to authenticate directly with the backend
-                and inspect role-scoped navigation and data isolation.
+                {t.login.demoSectionDescription}
               </p>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               {DEMO_ACCOUNTS.map((account) => {
                 const isSigningIn = activeDemoRole === account.role;
+                const demoMeta = t.roles.demoAccounts[account.role];
                 return (
                   <Card
                     key={account.role}
@@ -236,7 +250,7 @@ export default function LoginPage() {
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-sm font-semibold text-slate-900">
-                            {account.title}
+                            {demoMeta.title}
                           </h3>
                           <Badge
                             variant={
@@ -245,14 +259,14 @@ export default function LoginPage() {
                                 : "secondary"
                             }
                           >
-                            {account.role}
+                            {roleLabel(account.role)}
                           </Badge>
                         </div>
                         <p className="mt-1 text-xs font-medium text-indigo-600">
-                          {account.subtitle}
+                          {demoMeta.subtitle}
                         </p>
                         <p className="mt-1.5 text-xs text-slate-500">
-                          {account.scopeNote}
+                          {demoMeta.scopeNote}
                         </p>
                         <p className="mt-2 truncate font-mono text-[11px] text-slate-600">
                           {account.email}
@@ -272,10 +286,10 @@ export default function LoginPage() {
                       >
                         <span>
                           {isSigningIn
-                            ? "Authenticating..."
-                            : `Sign in as ${account.title}`}
+                            ? t.login.authenticating
+                            : t.login.signInAs(demoMeta.title)}
                         </span>
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                       </Button>
                     </CardContent>
                   </Card>

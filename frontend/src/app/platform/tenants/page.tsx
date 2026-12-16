@@ -19,17 +19,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { PlatformTenantItem, SubscriptionPlan } from "@/types";
 
 export default function PlatformTenantsPage() {
   const { user, token } = useAuth();
+  const { t, fmtNumber, fmtDate, planLabel, apiErrorMessage } = useLanguage();
   const [tenants, setTenants] = useState<PlatformTenantItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">(
-    "all"
-  );
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "active" | "inactive"
+  >("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedTenant, setSelectedTenant] =
@@ -52,13 +53,11 @@ export default function PlatformTenantsPage() {
       );
       setTenants(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load tenants"
-      );
+      setError(apiErrorMessage(err, t.platform.loadTenantsFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user?.role, statusFilter]);
+  }, [token, user?.role, statusFilter, apiErrorMessage, t.platform.loadTenantsFailed]);
 
   useEffect(() => {
     void loadTenants();
@@ -73,13 +72,11 @@ export default function PlatformTenantsPage() {
         token,
         body: JSON.stringify({ subscriptionPlan: planDraft }),
       });
-      toast.success("Subscription plan updated");
+      toast.success(t.platform.planUpdated);
       setSelectedTenant(null);
       await loadTenants();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to update plan"
-      );
+      toast.error(apiErrorMessage(err, t.platform.planUpdateFailed));
     } finally {
       setSavingPlan(false);
     }
@@ -95,16 +92,12 @@ export default function PlatformTenantsPage() {
         body: JSON.stringify({ isActive: !toggleTarget.isActive }),
       });
       toast.success(
-        `${toggleTarget.name} ${
-          toggleTarget.isActive ? "deactivated" : "activated"
-        }`
+        t.platform.updateStatusSuccess(toggleTarget.name, toggleTarget.isActive)
       );
       setToggleTarget(null);
       await loadTenants();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to update status"
-      );
+      toast.error(apiErrorMessage(err, t.platform.updateStatusFailed));
     } finally {
       setToggling(false);
     }
@@ -113,88 +106,97 @@ export default function PlatformTenantsPage() {
   const columns: DataTableColumn<PlatformTenantItem>[] = [
     {
       key: "name",
-      header: "Coaching Center",
-      render: (t) => (
+      header: t.platform.coachingCenter,
+      render: (item) => (
         <div>
-          <p className="font-medium text-slate-900">{t.name}</p>
-          <p className="font-mono text-xs text-slate-500">/{t.slug}</p>
+          <p className="font-medium text-slate-900">{item.name}</p>
+          <p className="font-mono text-xs text-slate-500">/{item.slug}</p>
         </div>
       ),
     },
     {
       key: "contact",
-      header: "Contact",
-      render: (t) => (
+      header: t.platform.contact,
+      render: (item) => (
         <div className="text-xs text-slate-600">
-          <p>{t.email || "—"}</p>
-          <p>{t.phone || "—"}</p>
+          <p>{item.email || "—"}</p>
+          <p>{item.phone || "—"}</p>
         </div>
       ),
     },
     {
       key: "plan",
-      header: "Plan",
-      render: (t) => <StatusBadge status={t.subscriptionPlan} />,
+      header: t.platform.plan,
+      render: (item) => <StatusBadge status={item.subscriptionPlan} />,
     },
     {
       key: "status",
-      header: "Status",
-      render: (t) => (
-        <StatusBadge status={t.isActive ? "ACTIVE" : "INACTIVE"} />
+      header: t.common.status,
+      render: (item) => (
+        <StatusBadge status={item.isActive ? "ACTIVE" : "INACTIVE"} />
       ),
     },
     {
       key: "capacity",
-      header: "Capacity",
-      render: (t) => (
+      header: t.platform.capacity,
+      render: (item) => (
         <span className="text-xs text-slate-600">
-          {t.counts.students} students • {t.counts.teachers} teachers •{" "}
-          {t.counts.batches} batches
+          {t.platform.capacityCounts(
+            fmtNumber(item.counts.students),
+            fmtNumber(item.counts.teachers),
+            fmtNumber(item.counts.batches)
+          )}
         </span>
       ),
     },
     {
       key: "createdAt",
-      header: "Created",
-      render: (t) => formatDate(t.createdAt),
+      header: t.platform.created,
+      render: (item) => fmtDate(item.createdAt),
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
-      render: (t) => (
+      render: (item) => (
         <div className="flex justify-end gap-2">
           <Button
             size="sm"
             variant="outline"
             onClick={() => {
-              setSelectedTenant(t);
-              setPlanDraft(t.subscriptionPlan);
+              setSelectedTenant(item);
+              setPlanDraft(item.subscriptionPlan);
             }}
           >
             <Eye className="h-3.5 w-3.5" />
-            Details
+            {t.common.details}
           </Button>
           <Button
             size="sm"
-            variant={t.isActive ? "outline" : "default"}
-            onClick={() => setToggleTarget(t)}
+            variant={item.isActive ? "outline" : "default"}
+            onClick={() => setToggleTarget(item)}
           >
             <Power className="h-3.5 w-3.5" />
-            {t.isActive ? "Deactivate" : "Activate"}
+            {item.isActive ? t.platform.deactivate : t.platform.activate}
           </Button>
         </div>
       ),
     },
   ];
 
+  const filterLabels: Record<"all" | "active" | "inactive", string> = {
+    all: t.platform.filterAll,
+    active: t.platform.filterActive,
+    inactive: t.platform.filterInactive,
+  };
+
   return (
     <RoleGuard allowedRoles={["SUPER_ADMIN"]}>
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Coaching Center Tenants"
-            description="Inspect tenant workspaces, adjust subscription packages, and manage workspace activation."
+            title={t.platform.tenantsPageTitle}
+            description={t.platform.tenantsPageDesc}
           />
 
           {error ? (
@@ -203,13 +205,13 @@ export default function PlatformTenantsPage() {
             <DataTable
               data={tenants}
               columns={columns}
-              keyExtractor={(t) => t.id}
+              keyExtractor={(item) => item.id}
               isLoading={loading}
-              searchPlaceholder="Search coaching center or slug..."
-              searchFilter={(t, q) =>
-                t.name.toLowerCase().includes(q) ||
-                t.slug.toLowerCase().includes(q) ||
-                (t.email ?? "").toLowerCase().includes(q)
+              searchPlaceholder={t.platform.searchPlaceholder}
+              searchFilter={(item, q) =>
+                item.name.toLowerCase().includes(q) ||
+                item.slug.toLowerCase().includes(q) ||
+                (item.email ?? "").toLowerCase().includes(q)
               }
               toolbarExtra={
                 <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
@@ -218,13 +220,13 @@ export default function PlatformTenantsPage() {
                       key={s}
                       type="button"
                       onClick={() => setStatusFilter(s)}
-                      className={`rounded-md px-3 py-1 text-xs font-medium capitalize cursor-pointer ${
+                      className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
                         statusFilter === s
                           ? "bg-white text-slate-900 shadow-xs"
                           : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
-                      {s}
+                      {filterLabels[s]}
                     </button>
                   ))}
                 </div>
@@ -243,21 +245,19 @@ export default function PlatformTenantsPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{selectedTenant?.name}</DialogTitle>
-              <DialogDescription>
-                Tenant workspace configuration and aggregate capacity.
-              </DialogDescription>
+              <DialogDescription>{t.platform.tenantModalDesc}</DialogDescription>
             </DialogHeader>
             {selectedTenant ? (
               <div className="space-y-4 text-sm">
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-xs">
                   <div>
-                    <p className="text-slate-500">Slug</p>
+                    <p className="text-slate-500">{t.platform.slug}</p>
                     <p className="font-mono font-medium text-slate-900">
                       /{selectedTenant.slug}
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Status</p>
+                    <p className="text-slate-500">{t.common.status}</p>
                     <div className="mt-0.5">
                       <StatusBadge
                         status={selectedTenant.isActive ? "ACTIVE" : "INACTIVE"}
@@ -265,23 +265,25 @@ export default function PlatformTenantsPage() {
                     </div>
                   </div>
                   <div>
-                    <p className="text-slate-500">Address</p>
+                    <p className="text-slate-500">{t.platform.address}</p>
                     <p className="font-medium text-slate-900">
                       {selectedTenant.address || "—"}
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Users / Courses</p>
+                    <p className="text-slate-500">{t.platform.usersCourses}</p>
                     <p className="font-medium text-slate-900">
-                      {selectedTenant.counts.users} users •{" "}
-                      {selectedTenant.counts.courses} courses
+                      {t.platform.usersCoursesCounts(
+                        fmtNumber(selectedTenant.counts.users),
+                        fmtNumber(selectedTenant.counts.courses)
+                      )}
                     </p>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-700">
-                    Subscription Plan
+                    {t.platform.subscriptionPlan}
                   </label>
                   <select
                     value={planDraft}
@@ -290,9 +292,11 @@ export default function PlatformTenantsPage() {
                     }
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="STARTER">Starter Package</option>
-                    <option value="PROFESSIONAL">Professional Package</option>
-                    <option value="COMPLETE">Complete Package</option>
+                    <option value="STARTER">{planLabel("STARTER")}</option>
+                    <option value="PROFESSIONAL">
+                      {planLabel("PROFESSIONAL")}
+                    </option>
+                    <option value="COMPLETE">{planLabel("COMPLETE")}</option>
                   </select>
                 </div>
               </div>
@@ -302,13 +306,13 @@ export default function PlatformTenantsPage() {
                 variant="outline"
                 onClick={() => setSelectedTenant(null)}
               >
-                Close
+                {t.common.close}
               </Button>
               <Button
                 disabled={savingPlan}
                 onClick={() => void handleSavePlan()}
               >
-                {savingPlan ? "Saving..." : "Save Plan"}
+                {savingPlan ? t.common.saving : t.platform.savePlan}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -319,13 +323,13 @@ export default function PlatformTenantsPage() {
           onOpenChange={(open) => {
             if (!open) setToggleTarget(null);
           }}
-          title={
+          title={t.platform.toggleTenantTitle(Boolean(toggleTarget?.isActive))}
+          description={t.platform.toggleTenantDesc(toggleTarget?.name ?? "")}
+          confirmLabel={
             toggleTarget?.isActive
-              ? "Deactivate Tenant Workspace?"
-              : "Activate Tenant Workspace?"
+              ? t.platform.deactivate
+              : t.platform.activate
           }
-          description={`Confirm status change for ${toggleTarget?.name}.`}
-          confirmLabel={toggleTarget?.isActive ? "Deactivate" : "Activate"}
           variant={toggleTarget?.isActive ? "destructive" : "default"}
           isPending={toggling}
           onConfirm={handleConfirmToggle}

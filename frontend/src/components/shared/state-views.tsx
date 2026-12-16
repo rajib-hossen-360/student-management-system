@@ -1,8 +1,11 @@
+"use client";
+
 import type { ReactNode } from "react";
 import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLanguage } from "@/providers/language-provider";
 
 export function DashboardSkeleton() {
   return (
@@ -59,7 +62,7 @@ export function EmptyState({
 }
 
 export function ErrorState({
-  title = "Unable to load data",
+  title,
   message,
   onRetry,
 }: {
@@ -67,13 +70,17 @@ export function ErrorState({
   message: string;
   onRetry?: () => void;
 }) {
+  const { t } = useLanguage();
+
   return (
     <Card className="border-rose-200 bg-rose-50/40">
       <CardContent className="flex flex-col items-center justify-center p-8 text-center">
         <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-100 text-rose-600">
           <AlertTriangle className="h-5 w-5" />
         </div>
-        <h3 className="mt-3 text-sm font-semibold text-slate-900">{title}</h3>
+        <h3 className="mt-3 text-sm font-semibold text-slate-900">
+          {title ?? t.common.unableToLoadData}
+        </h3>
         <p className="mt-1 max-w-md text-xs text-slate-600">{message}</p>
         {onRetry ? (
           <Button
@@ -83,7 +90,7 @@ export function ErrorState({
             onClick={onRetry}
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Try Again
+            {t.common.tryAgain}
           </Button>
         ) : null}
       </CardContent>

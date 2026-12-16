@@ -34,26 +34,59 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useLanguage } from "@/providers/language-provider";
 import type { BatchItem, TeacherItem } from "@/types/phase4";
 
-const teacherSchema = z.object({
-  fullName: z.string().trim().min(2, "Full name is required").max(120),
-  phone: z.string().trim().min(6, "Phone number is required").max(30),
-  email: z.string().trim().email("Invalid email").or(z.literal("")),
-  qualification: z.string().trim().min(2, "Qualification is required").max(160),
-  subjectsText: z.string().trim().min(2, "Enter at least one subject"),
-  bio: z.string().trim().max(500).optional(),
-  joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
-  status: z.enum(["ACTIVE", "INACTIVE", "ON_LEAVE"]),
-});
-
-type TeacherFormValues = z.infer<typeof teacherSchema>;
+interface TeacherFormValues {
+  fullName: string;
+  phone: string;
+  email: string;
+  qualification: string;
+  subjectsText: string;
+  bio?: string;
+  joinDate: string;
+  status: "ACTIVE" | "INACTIVE" | "ON_LEAVE";
+}
 
 export default function TeachersPage() {
   const { user, token } = useAuth();
+  const { t, fmtNumber, statusLabel, apiErrorMessage } = useLanguage();
   const isOwner = user?.role === "CENTER_OWNER";
+
+  const teacherSchema = useMemo(
+    () =>
+      z.object({
+        fullName: z
+          .string()
+          .trim()
+          .min(2, t.common.validation.required)
+          .max(120),
+        phone: z
+          .string()
+          .trim()
+          .min(6, t.common.validation.required)
+          .max(30),
+        email: z
+          .string()
+          .trim()
+          .email(t.common.validation.invalidEmail)
+          .or(z.literal("")),
+        qualification: z
+          .string()
+          .trim()
+          .min(2, t.common.validation.required)
+          .max(160),
+        subjectsText: z.string().trim().min(2, t.common.validation.required),
+        bio: z.string().trim().max(500).optional(),
+        joinDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, t.common.validation.invalidDate),
+        status: z.enum(["ACTIVE", "INACTIVE", "ON_LEAVE"]),
+      }),
+    [t]
+  );
 
   const [teachers, setTeachers] = useState<TeacherItem[]>([]);
   const [batches, setBatches] = useState<BatchItem[]>([]);
@@ -87,7 +120,8 @@ export default function TeachersPage() {
     setLoading(true);
     setError(null);
     try {
-      const statusParam = statusFilter !== "ALL" ? `&status=${statusFilter}` : "";
+      const statusParam =
+        statusFilter !== "ALL" ? `&status=${statusFilter}` : "";
       const [tRes, bRes] = await Promise.all([
         apiFetch<TeacherItem[]>(`/teachers?limit=100${statusParam}`, { token }),
         apiFetch<BatchItem[]>("/batches?limit=100", { token }),
@@ -95,13 +129,11 @@ export default function TeachersPage() {
       setTeachers(tRes.data);
       setBatches(bRes.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load teachers"
-      );
+      setError(apiErrorMessage(err, t.teachers.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user, statusFilter]);
+  }, [token, user, statusFilter, apiErrorMessage, t.teachers.loadFailed]);
 
   useEffect(() => {
     void loadData();
@@ -123,18 +155,18 @@ export default function TeachersPage() {
     setFormOpen(true);
   }
 
-  function openEdit(t: TeacherItem) {
-    setEditing(t);
-    setSelectedBatchIds(t.batches.map((b) => b.id));
+  function openEdit(teacher: TeacherItem) {
+    setEditing(teacher);
+    setSelectedBatchIds(teacher.batches.map((b) => b.id));
     form.reset({
-      fullName: t.fullName,
-      phone: t.phone,
-      email: t.email ?? "",
-      qualification: t.qualification,
-      subjectsText: t.subjects.join(", "),
-      bio: t.bio ?? "",
-      joinDate: t.joinDate.slice(0, 10),
-      status: t.status,
+      fullName: teacher.fullName,
+      phone: teacher.phone,
+      email: teacher.email ?? "",
+      qualification: teacher.qualification,
+      subjectsText: teacher.subjects.join(", "),
+      bio: teacher.bio ?? "",
+      joinDate: teacher.joinDate.slice(0, 10),
+      status: teacher.status,
     });
     setFormOpen(true);
   }
@@ -152,7 +184,7 @@ export default function TeachersPage() {
       .map((s) => s.trim())
       .filter(Boolean);
     if (subjects.length === 0) {
-      form.setError("subjectsText", { message: "Enter at least one subject" });
+      form.setError("subjectsText", { message: t.common.validation.required });
       return;
     }
 
@@ -174,21 +206,19 @@ export default function TeachersPage() {
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Teacher profile updated");
+        toast.success(t.teachers.updatedToast);
       } else {
         await apiFetch("/teachers", {
           method: "POST",
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Teacher added with auto Employee ID");
+        toast.success(t.teachers.createdToast);
       }
       setFormOpen(false);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save teacher"
-      );
+      toast.error(apiErrorMessage(err, t.teachers.saveFailed));
     }
   }
 
@@ -200,50 +230,50 @@ export default function TeachersPage() {
         method: "DELETE",
         token,
       });
-      toast.success(`${archiveTarget.fullName} archived`);
+      toast.success(t.teachers.archivedToast(archiveTarget.fullName));
       setArchiveTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to archive teacher"
-      );
+      toast.error(apiErrorMessage(err, t.teachers.archiveFailed));
     } finally {
       setArchiving(false);
     }
   }
 
   const stats = useMemo(() => {
-    const active = teachers.filter((t) => t.status === "ACTIVE").length;
-    const onLeave = teachers.filter((t) => t.status === "ON_LEAVE").length;
+    const active = teachers.filter((item) => item.status === "ACTIVE").length;
+    const onLeave = teachers.filter(
+      (item) => item.status !== "ACTIVE"
+    ).length;
     return { total: teachers.length, active, onLeave };
   }, [teachers]);
 
   const columns: DataTableColumn<TeacherItem>[] = [
     {
       key: "teacher",
-      header: "Faculty Member",
-      render: (t) => (
+      header: t.teachers.colFacultyMember,
+      render: (item) => (
         <div>
-          <p className="font-medium text-slate-900">{t.fullName}</p>
+          <p className="font-medium text-slate-900">{item.fullName}</p>
           <p className="font-mono text-xs text-slate-500">
-            {t.employeeCode} • {t.phone}
+            {item.employeeCode} • {item.phone}
           </p>
         </div>
       ),
     },
     {
       key: "qualification",
-      header: "Qualification",
-      render: (t) => (
-        <span className="text-xs text-slate-700">{t.qualification}</span>
+      header: t.teachers.colQualification,
+      render: (item) => (
+        <span className="text-xs text-slate-700">{item.qualification}</span>
       ),
     },
     {
       key: "subjects",
-      header: "Subjects",
-      render: (t) => (
+      header: t.teachers.colSubjects,
+      render: (item) => (
         <div className="flex flex-wrap gap-1">
-          {t.subjects.map((sub) => (
+          {item.subjects.map((sub) => (
             <Badge key={sub} variant="secondary">
               {sub}
             </Badge>
@@ -253,13 +283,15 @@ export default function TeachersPage() {
     },
     {
       key: "batches",
-      header: "Assigned Batches",
-      render: (t) =>
-        t.batches.length === 0 ? (
-          <span className="text-xs text-slate-400">None assigned</span>
+      header: t.teachers.colAssignedBatches,
+      render: (item) =>
+        item.batches.length === 0 ? (
+          <span className="text-xs text-slate-400">
+            {t.common.noneSelected}
+          </span>
         ) : (
           <div className="flex flex-wrap gap-1">
-            {t.batches.map((b) => (
+            {item.batches.map((b) => (
               <Badge key={b.id} variant="outline">
                 {b.code}
               </Badge>
@@ -269,31 +301,31 @@ export default function TeachersPage() {
     },
     {
       key: "status",
-      header: "Status",
-      render: (t) => <StatusBadge status={t.status} />,
+      header: t.common.status,
+      render: (item) => <StatusBadge status={item.status} />,
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
-      render: (t) => (
+      render: (item) => (
         <div className="flex justify-end gap-1.5">
           <Button size="sm" variant="outline" asChild>
-            <Link href={`/teachers/${t.id}`}>
+            <Link href={`/teachers/${item.id}`}>
               <Eye className="h-3.5 w-3.5" />
-              Profile
+              {t.common.profile}
             </Link>
           </Button>
           {isOwner ? (
             <>
-              <Button size="sm" variant="ghost" onClick={() => openEdit(t)}>
+              <Button size="sm" variant="ghost" onClick={() => openEdit(item)}>
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
                 className="text-rose-600 hover:text-rose-700"
-                onClick={() => setArchiveTarget(t)}
+                onClick={() => setArchiveTarget(item)}
               >
                 <Archive className="h-3.5 w-3.5" />
               </Button>
@@ -309,13 +341,13 @@ export default function TeachersPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Teacher Management"
-            description="Faculty profiles, subject specializations, and primary batch assignments."
+            title={t.teachers.pageTitle}
+            description={t.teachers.pageDesc}
             actions={
               isOwner ? (
                 <Button onClick={openCreate}>
                   <Plus className="h-4 w-4" />
-                  Add Teacher
+                  {t.teachers.addTeacher}
                 </Button>
               ) : null
             }
@@ -323,20 +355,20 @@ export default function TeachersPage() {
 
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard
-              title="Total Faculty"
-              value={stats.total}
+              title={t.teachers.totalTeachers}
+              value={fmtNumber(stats.total)}
               icon={GraduationCap}
               tone="indigo"
             />
             <StatCard
-              title="Active Teachers"
-              value={stats.active}
+              title={t.teachers.activeFaculty}
+              value={fmtNumber(stats.active)}
               icon={CheckCircle2}
               tone="emerald"
             />
             <StatCard
-              title="On Leave"
-              value={stats.onLeave}
+              title={t.teachers.onLeaveInactive}
+              value={fmtNumber(stats.onLeave)}
               icon={Clock}
               tone="amber"
             />
@@ -348,14 +380,16 @@ export default function TeachersPage() {
             <DataTable
               data={teachers}
               columns={columns}
-              keyExtractor={(t) => t.id}
+              keyExtractor={(item) => item.id}
               isLoading={loading}
-              searchPlaceholder="Search teacher name, ID, subject, or phone..."
-              searchFilter={(t, q) =>
-                t.fullName.toLowerCase().includes(q) ||
-                t.employeeCode.toLowerCase().includes(q) ||
-                t.phone.toLowerCase().includes(q) ||
-                t.subjects.some((s) => s.toLowerCase().includes(q))
+              searchPlaceholder={t.teachers.searchPlaceholder}
+              emptyTitle={t.teachers.emptyTitle}
+              emptyDescription={t.teachers.emptyDesc}
+              searchFilter={(item, q) =>
+                item.fullName.toLowerCase().includes(q) ||
+                item.employeeCode.toLowerCase().includes(q) ||
+                item.phone.toLowerCase().includes(q) ||
+                item.subjects.some((s) => s.toLowerCase().includes(q))
               }
               toolbarExtra={
                 <select
@@ -363,10 +397,10 @@ export default function TeachersPage() {
                   onChange={(e) => setStatusFilter(e.target.value)}
                   className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
                 >
-                  <option value="ALL">All Statuses</option>
-                  <option value="ACTIVE">Active</option>
-                  <option value="ON_LEAVE">On Leave</option>
-                  <option value="INACTIVE">Inactive</option>
+                  <option value="ALL">{t.common.allStatuses}</option>
+                  <option value="ACTIVE">{statusLabel("ACTIVE")}</option>
+                  <option value="ON_LEAVE">{statusLabel("ON_LEAVE")}</option>
+                  <option value="INACTIVE">{statusLabel("INACTIVE")}</option>
                 </select>
               }
             />
@@ -377,19 +411,19 @@ export default function TeachersPage() {
           <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {editing ? "Edit Teacher Profile" : "Add New Teacher"}
+                {editing
+                  ? t.teachers.editModalTitle
+                  : t.teachers.createModalTitle}
               </DialogTitle>
               <DialogDescription>
-                {editing
-                  ? `Editing ${editing.employeeCode}`
-                  : "Employee code (TCH-XXX) will be generated automatically."}
+                {editing ? editing.employeeCode : t.teachers.modalDesc}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Full Name *
+                    {t.teachers.fullName}
                   </label>
                   <Input {...form.register("fullName")} />
                   {form.formState.errors.fullName ? (
@@ -400,7 +434,7 @@ export default function TeachersPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Phone *
+                    {t.teachers.phone}
                   </label>
                   <Input {...form.register("phone")} />
                   {form.formState.errors.phone ? (
@@ -414,13 +448,13 @@ export default function TeachersPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Email
+                    {t.teachers.email}
                   </label>
                   <Input type="email" {...form.register("email")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Join Date *
+                    {t.teachers.joinDate}
                   </label>
                   <Input type="date" {...form.register("joinDate")} />
                 </div>
@@ -429,35 +463,35 @@ export default function TeachersPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Qualification *
+                    {t.teachers.qualification}
                   </label>
                   <Input
                     {...form.register("qualification")}
-                    placeholder="e.g. M.Sc. in Physics, DU"
+                    placeholder={t.teachers.qualificationPlaceholder}
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Status
+                    {t.common.status}
                   </label>
                   <select
                     {...form.register("status")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="ACTIVE">Active</option>
-                    <option value="ON_LEAVE">On Leave</option>
-                    <option value="INACTIVE">Inactive</option>
+                    <option value="ACTIVE">{statusLabel("ACTIVE")}</option>
+                    <option value="ON_LEAVE">{statusLabel("ON_LEAVE")}</option>
+                    <option value="INACTIVE">{statusLabel("INACTIVE")}</option>
                   </select>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Subjects (comma-separated) *
+                  {t.teachers.subjectsLabel}
                 </label>
                 <Input
                   {...form.register("subjectsText")}
-                  placeholder="Physics, Higher Math"
+                  placeholder={t.teachers.subjectsPlaceholder}
                 />
                 {form.formState.errors.subjectsText ? (
                   <p className="text-xs text-rose-600">
@@ -468,7 +502,7 @@ export default function TeachersPage() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-slate-700">
-                  Assign Lead Batches
+                  {t.teachers.assignLeadBatches}
                 </label>
                 <div className="grid gap-2 sm:grid-cols-2 rounded-lg border border-slate-200 p-3 max-h-36 overflow-y-auto">
                   {batches.map((b) => (
@@ -492,7 +526,7 @@ export default function TeachersPage() {
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Bio / Notes
+                  {t.teachers.bioLabel}
                 </label>
                 <textarea
                   rows={2}
@@ -507,14 +541,14 @@ export default function TeachersPage() {
                   variant="outline"
                   onClick={() => setFormOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editing
-                      ? "Save Changes"
-                      : "Add Teacher"}
+                      ? t.common.saveChanges
+                      : t.teachers.addTeacher}
                 </Button>
               </DialogFooter>
             </form>
@@ -526,9 +560,12 @@ export default function TeachersPage() {
           onOpenChange={(open) => {
             if (!open) setArchiveTarget(null);
           }}
-          title="Archive Teacher?"
-          description={`Archiving ${archiveTarget?.fullName} marks their faculty profile inactive while preserving historical class routines.`}
-          confirmLabel="Archive"
+          title={t.teachers.archiveTitle}
+          description={t.teachers.archiveDesc(
+            archiveTarget?.fullName ?? "",
+            archiveTarget?.employeeCode ?? ""
+          )}
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchive}

@@ -34,30 +34,39 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import type { TranslationDictionary } from "@/i18n/types";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatCurrency } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { CourseItem } from "@/types/phase4";
 
-const courseSchema = z.object({
-  code: z.string().trim().min(2, "Code is required").max(40),
-  name: z.string().trim().min(2, "Course name is required").max(120),
-  category: z.string().trim().min(2, "Category is required").max(80),
-  description: z.string().trim().max(1000).optional(),
-  durationMonths: z.coerce.number().int().min(1).max(60),
-  monthlyFee: z.coerce.number().min(0).max(1000000),
-  admissionFee: z.coerce.number().min(0).max(1000000),
-  isActive: z.boolean(),
-});
+function buildCourseSchema(t: TranslationDictionary) {
+  return z.object({
+    code: z.string().trim().min(2, t.common.validation.minChars(2)).max(40),
+    name: z.string().trim().min(2, t.common.validation.minChars(2)).max(120),
+    category: z.string().trim().min(2, t.common.validation.minChars(2)).max(80),
+    description: z.string().trim().max(1000).optional(),
+    durationMonths: z.coerce.number().int().min(1).max(60),
+    monthlyFee: z.coerce.number().min(0).max(1000000),
+    admissionFee: z.coerce.number().min(0).max(1000000),
+    isActive: z.boolean(),
+  });
+}
 
-type CourseFormValues = z.infer<typeof courseSchema>;
+type CourseFormValues = z.infer<ReturnType<typeof buildCourseSchema>>;
 
 export default function CoursesPage() {
   const { user, token } = useAuth();
+  const { t, fmtCurrency, fmtNumber, statusLabel, apiErrorMessage } =
+    useLanguage();
   const isOwner = user?.role === "CENTER_OWNER";
 
+  const courseSchema = useMemo(() => buildCourseSchema(t), [t]);
+
   const [courses, setCourses] = useState<CourseItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "active" | "inactive"
+  >("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,7 +80,7 @@ export default function CoursesPage() {
     defaultValues: {
       code: "",
       name: "",
-      category: "Academic (Class 9–10)",
+      category: "",
       description: "",
       durationMonths: 10,
       monthlyFee: 2500,
@@ -81,7 +90,11 @@ export default function CoursesPage() {
   });
 
   const loadCourses = useCallback(async () => {
-    if (!token || !user || !["CENTER_OWNER", "ADMIN_STAFF"].includes(user.role))
+    if (
+      !token ||
+      !user ||
+      !["CENTER_OWNER", "ADMIN_STAFF"].includes(user.role)
+    )
       return;
     setLoading(true);
     setError(null);
@@ -92,13 +105,11 @@ export default function CoursesPage() {
       );
       setCourses(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load courses"
-      );
+      setError(apiErrorMessage(err, t.courses.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, user, statusFilter]);
+  }, [token, user, statusFilter, apiErrorMessage, t.courses.loadFailed]);
 
   useEffect(() => {
     void loadCourses();
@@ -109,7 +120,7 @@ export default function CoursesPage() {
     form.reset({
       code: "",
       name: "",
-      category: "Academic (Class 9–10)",
+      category: "",
       description: "",
       durationMonths: 10,
       monthlyFee: 2500,
@@ -147,21 +158,19 @@ export default function CoursesPage() {
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Course updated successfully");
+        toast.success(t.courses.updatedToast);
       } else {
         await apiFetch("/courses", {
           method: "POST",
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Course created successfully");
+        toast.success(t.courses.createdToast);
       }
       setFormOpen(false);
       await loadCourses();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save course"
-      );
+      toast.error(apiErrorMessage(err, t.courses.saveFailed));
     }
   }
 
@@ -173,13 +182,11 @@ export default function CoursesPage() {
         method: "DELETE",
         token,
       });
-      toast.success(`${archiveTarget.name} archived`);
+      toast.success(t.courses.archivedToast(archiveTarget.name));
       setArchiveTarget(null);
       await loadCourses();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Cannot archive course"
-      );
+      toast.error(apiErrorMessage(err, t.courses.archiveFailed));
     } finally {
       setArchiving(false);
     }
@@ -198,7 +205,7 @@ export default function CoursesPage() {
   const columns: DataTableColumn<CourseItem>[] = [
     {
       key: "course",
-      header: "Course",
+      header: t.courses.colCourse,
       render: (c) => (
         <div>
           <p className="font-medium text-slate-900">{c.name}</p>
@@ -208,65 +215,73 @@ export default function CoursesPage() {
     },
     {
       key: "category",
-      header: "Category",
+      header: t.courses.colCategory,
       render: (c) => c.category,
     },
     {
       key: "duration",
-      header: "Duration",
-      render: (c) => `${c.durationMonths} months`,
+      header: t.courses.colDuration,
+      render: (c) => t.courses.durationMonths(fmtNumber(c.durationMonths)),
     },
     {
       key: "fees",
-      header: "Fee Structure",
+      header: t.courses.colFeeStructure,
       render: (c) => (
         <div className="text-xs">
           <p className="font-semibold text-slate-900">
-            {formatCurrency(c.monthlyFee)}/mo
+            {t.courses.monthlyLabel(fmtCurrency(c.monthlyFee))}
           </p>
           <p className="text-slate-500">
-            Admission: {formatCurrency(c.admissionFee)}
+            {t.courses.admissionLabel(fmtCurrency(c.admissionFee))}
           </p>
         </div>
       ),
     },
     {
       key: "counts",
-      header: "Enrollment",
+      header: t.courses.colEnrollment,
       render: (c) => (
         <span className="text-xs text-slate-600">
-          {c._count?.batches ?? 0} batches • {c._count?.primaryStudents ?? 0}{" "}
-          students
+          {t.courses.batchesStudentsSummary(
+            fmtNumber(c._count?.batches ?? 0),
+            fmtNumber(c._count?.primaryStudents ?? 0)
+          )}
         </span>
       ),
     },
     {
       key: "status",
-      header: "Status",
+      header: t.common.status,
       render: (c) => (
         <StatusBadge status={c.isActive ? "ACTIVE" : "INACTIVE"} />
       ),
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
       render: (c) => (
         <div className="flex justify-end gap-1.5">
           <Button size="sm" variant="outline" asChild>
             <Link href={`/courses/${c.id}`}>
               <Eye className="h-3.5 w-3.5" />
-              View
+              {t.common.view}
             </Link>
           </Button>
           {isOwner ? (
             <>
-              <Button size="sm" variant="ghost" onClick={() => openEdit(c)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                title={t.common.edit}
+                onClick={() => openEdit(c)}
+              >
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
+                title={t.common.archive}
                 className="text-rose-600 hover:text-rose-700"
                 onClick={() => setArchiveTarget(c)}
               >
@@ -284,13 +299,13 @@ export default function CoursesPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Course Management"
-            description="Configure academic and admission programs, duration, and tuition fee structures."
+            title={t.courses.pageTitle}
+            description={t.courses.pageDesc}
             actions={
               isOwner ? (
                 <Button onClick={openCreate}>
                   <Plus className="h-4 w-4" />
-                  Add Course
+                  {t.courses.addCourse}
                 </Button>
               ) : null
             }
@@ -298,26 +313,26 @@ export default function CoursesPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
-              title="Total Courses"
-              value={stats.total}
+              title={t.courses.totalCourses}
+              value={fmtNumber(stats.total)}
               icon={BookOpen}
               tone="indigo"
             />
             <StatCard
-              title="Active Programs"
-              value={stats.active}
+              title={t.courses.activeCourses}
+              value={fmtNumber(stats.active)}
               icon={CheckCircle2}
               tone="emerald"
             />
             <StatCard
-              title="Associated Batches"
-              value={stats.batches}
+              title={t.courses.linkedBatches}
+              value={fmtNumber(stats.batches)}
               icon={Layers}
               tone="amber"
             />
             <StatCard
-              title="Primary Enrollments"
-              value={stats.students}
+              title={t.courses.enrolledStudents}
+              value={fmtNumber(stats.students)}
               icon={Users}
               tone="slate"
             />
@@ -331,12 +346,14 @@ export default function CoursesPage() {
               columns={columns}
               keyExtractor={(c) => c.id}
               isLoading={loading}
-              searchPlaceholder="Search course name, code, or category..."
+              searchPlaceholder={t.courses.searchPlaceholder}
               searchFilter={(c, q) =>
                 c.name.toLowerCase().includes(q) ||
                 c.code.toLowerCase().includes(q) ||
                 c.category.toLowerCase().includes(q)
               }
+              emptyTitle={t.courses.emptyTitle}
+              emptyDescription={t.courses.emptyDesc}
               toolbarExtra={
                 <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
                   {(["all", "active", "inactive"] as const).map((s) => (
@@ -344,13 +361,17 @@ export default function CoursesPage() {
                       key={s}
                       type="button"
                       onClick={() => setStatusFilter(s)}
-                      className={`rounded-md px-3 py-1 text-xs font-medium capitalize cursor-pointer ${
+                      className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
                         statusFilter === s
                           ? "bg-white text-slate-900 shadow-xs"
                           : "text-slate-600"
                       }`}
                     >
-                      {s}
+                      {s === "all"
+                        ? t.common.all
+                        : s === "active"
+                          ? statusLabel("ACTIVE")
+                          : statusLabel("INACTIVE")}
                     </button>
                   ))}
                 </div>
@@ -363,21 +384,21 @@ export default function CoursesPage() {
           <DialogContent className="max-w-xl">
             <DialogHeader>
               <DialogTitle>
-                {editing ? "Edit Course" : "Create New Course"}
+                {editing
+                  ? t.courses.editModalTitle
+                  : t.courses.createModalTitle}
               </DialogTitle>
-              <DialogDescription>
-                Define course pricing and academic duration.
-              </DialogDescription>
+              <DialogDescription>{t.courses.modalDesc}</DialogDescription>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Course Code *
+                    {t.courses.courseCode}
                   </label>
                   <Input
                     {...form.register("code")}
-                    placeholder="e.g. HSC-SCI-2027"
+                    placeholder="HSC-SCI-2027"
                   />
                   {form.formState.errors.code ? (
                     <p className="text-xs text-rose-600">
@@ -387,11 +408,11 @@ export default function CoursesPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Category *
+                    {t.courses.category}
                   </label>
                   <Input
                     {...form.register("category")}
-                    placeholder="e.g. Academic (Class 11–12)"
+                    placeholder="Academic (Class 11–12)"
                   />
                   {form.formState.errors.category ? (
                     <p className="text-xs text-rose-600">
@@ -403,11 +424,11 @@ export default function CoursesPage() {
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Course Name *
+                  {t.courses.courseName}
                 </label>
                 <Input
                   {...form.register("name")}
-                  placeholder="e.g. HSC Science Intensive"
+                  placeholder="HSC Science Intensive"
                 />
                 {form.formState.errors.name ? (
                   <p className="text-xs text-rose-600">
@@ -419,7 +440,7 @@ export default function CoursesPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Duration (Months)
+                    {t.courses.durationLabel}
                   </label>
                   <Input
                     type="number"
@@ -428,13 +449,13 @@ export default function CoursesPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Monthly Fee (৳)
+                    {t.courses.monthlyFeeLabel}
                   </label>
                   <Input type="number" {...form.register("monthlyFee")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Admission Fee (৳)
+                    {t.courses.admissionFeeLabel}
                   </label>
                   <Input type="number" {...form.register("admissionFee")} />
                 </div>
@@ -442,13 +463,12 @@ export default function CoursesPage() {
 
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Description
+                  {t.courses.descriptionLabel}
                 </label>
                 <textarea
                   rows={3}
                   {...form.register("description")}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Syllabus highlights and target exam coverage..."
                 />
               </div>
 
@@ -458,7 +478,7 @@ export default function CoursesPage() {
                   {...form.register("isActive")}
                   className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                 />
-                Course is active and open for enrollment
+                {t.courses.activeOpenEnrollment}
               </label>
 
               <DialogFooter>
@@ -467,14 +487,14 @@ export default function CoursesPage() {
                   variant="outline"
                   onClick={() => setFormOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editing
-                      ? "Save Changes"
-                      : "Create Course"}
+                      ? t.common.saveChanges
+                      : t.courses.createModalTitle}
                 </Button>
               </DialogFooter>
             </form>
@@ -486,9 +506,12 @@ export default function CoursesPage() {
           onOpenChange={(open) => {
             if (!open) setArchiveTarget(null);
           }}
-          title="Archive Course?"
-          description={`Archiving "${archiveTarget?.name}" hides it from active catalogs while preserving historical student fee and exam records.`}
-          confirmLabel="Archive"
+          title={t.courses.archiveTitle}
+          description={t.courses.archiveDesc(
+            archiveTarget?.name ?? "",
+            archiveTarget?.code ?? ""
+          )}
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchive}

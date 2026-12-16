@@ -49,9 +49,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatCurrency, formatDate, formatDateTime } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { CourseItem, FeePaymentItem, FeeRecordItem } from "@/types/phase4";
 
 interface FeeSummaryData {
@@ -105,13 +105,23 @@ interface ReceiptData {
   recordedBy: { name: string } | null;
 }
 
-const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+const YEAR_OPTIONS = [2025, 2026, 2027, 2028] as const;
 
 export default function FeesPage() {
   const { user, token } = useAuth();
+  const {
+    t,
+    fmtCurrency,
+    fmtNumber,
+    fmtDate,
+    fmtDateTime,
+    fmtMonthYear,
+    statusLabel,
+    paymentMethodLabel,
+    ledgerTypeLabel,
+    ledgerDirectionLabel,
+    apiErrorMessage,
+  } = useLanguage();
   const isStaff =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
   const isOwner = user?.role === "CENTER_OWNER";
@@ -213,9 +223,7 @@ export default function FeesPage() {
       setSummary(sRes.data);
       setCourses(cRes.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load fee data"
-      );
+      setError(apiErrorMessage(err, t.fees.loadFailed));
     } finally {
       setLoading(false);
     }
@@ -229,11 +237,26 @@ export default function FeesPage() {
     methodFilter,
     search,
     isStaff,
+    apiErrorMessage,
+    t.fees.loadFailed,
   ]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  async function openReceipt(paymentId: string) {
+    if (!token) return;
+    try {
+      const res = await apiFetch<ReceiptData>(
+        `/fees/payments/${paymentId}/receipt`,
+        { token }
+      );
+      setReceipt(res.data);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, t.fees.receiptLoadFailed));
+    }
+  }
 
   async function handleGenerateFees() {
     if (!token) return;
@@ -252,14 +275,15 @@ export default function FeesPage() {
         }),
       });
       toast.success(
-        `Generated ${res.data.createdCount} fee record(s), skipped ${res.data.skippedCount} existing.`
+        t.fees.generatedToast(
+          fmtNumber(res.data.createdCount),
+          fmtNumber(res.data.skippedCount)
+        )
       );
       setGenerateOpen(false);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to generate fees"
-      );
+      toast.error(apiErrorMessage(err, t.fees.generateFailed));
     } finally {
       setGenerating(false);
     }
@@ -278,35 +302,30 @@ export default function FeesPage() {
     if (!token || !payTarget) return;
     const amt = Number(payAmount);
     if (!amt || amt <= 0) {
-      toast.error("Enter a valid positive payment amount");
+      toast.error(t.common.validation.positiveAmount);
       return;
     }
     setPaying(true);
     try {
-      const res = await apiFetch<{ payment: { id: string; receiptNumber: string } }>(
-        `/fees/${payTarget.id}/payments`,
-        {
-          method: "POST",
-          token,
-          body: JSON.stringify({
-            amount: amt,
-            paymentMethod: payMethod,
-            transactionRef: payRef.trim() || null,
-            notes: payNotes.trim() || null,
-            idempotencyKey: payIdemKey,
-          }),
-        }
-      );
-      toast.success(
-        `Payment recorded (${res.data.payment.receiptNumber})`
-      );
+      const res = await apiFetch<{
+        payment: { id: string; receiptNumber: string };
+      }>(`/fees/${payTarget.id}/payments`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          amount: amt,
+          paymentMethod: payMethod,
+          transactionRef: payRef.trim() || null,
+          notes: payNotes.trim() || null,
+          idempotencyKey: payIdemKey,
+        }),
+      });
+      toast.success(t.fees.paymentRecordedToast(res.data.payment.receiptNumber));
       setPayTarget(null);
       await loadData();
       await openReceipt(res.data.payment.id);
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Payment failed"
-      );
+      toast.error(apiErrorMessage(err, t.fees.paymentFailed));
     } finally {
       setPaying(false);
     }
@@ -324,13 +343,11 @@ export default function FeesPage() {
           notes: discountNotes.trim() || null,
         }),
       });
-      toast.success("Discount updated");
+      toast.success(t.fees.discountUpdatedToast);
       setDiscountTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to update discount"
-      );
+      toast.error(apiErrorMessage(err, t.fees.discountFailed));
     } finally {
       setSavingDiscount(false);
     }
@@ -351,13 +368,11 @@ export default function FeesPage() {
           idempotencyKey: `adj-${adjustTarget.id}-${Date.now()}`,
         }),
       });
-      toast.success("Ledger adjustment posted");
+      toast.success(t.fees.adjustmentPostedToast);
       setAdjustTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Adjustment failed"
-      );
+      toast.error(apiErrorMessage(err, t.fees.adjustmentFailed));
     } finally {
       setAdjusting(false);
     }
@@ -376,32 +391,19 @@ export default function FeesPage() {
           idempotencyKey: `rev-${reverseTarget.id}-${Date.now()}`,
         }),
       });
-      toast.success("Reversal entry recorded in ledger");
+      toast.success(t.fees.reversalRecordedToast);
       setReverseTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Reversal failed"
-      );
+      toast.error(apiErrorMessage(err, t.fees.reversalFailed));
     } finally {
       setReversing(false);
     }
   }
 
-  async function openReceipt(paymentId: string) {
-    if (!token) return;
-    try {
-      const res = await apiFetch<ReceiptData>(
-        `/fees/payments/${paymentId}/receipt`,
-        { token }
-      );
-      setReceipt(res.data);
-    } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to load receipt"
-      );
-    }
-  }
+  const topMethod = summary?.byMethod
+    .slice()
+    .sort((a, b) => b.netCollected - a.netCollected)[0];
 
   return (
     <RoleGuard
@@ -410,14 +412,14 @@ export default function FeesPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Fee Management & Ledger"
-            description="Course-specific monthly tuition billing, append-only payment receipts, and collection analytics."
+            title={t.fees.pageTitle}
+            description={t.fees.pageDesc}
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 {isStaff ? (
                   <Button onClick={() => setGenerateOpen(true)}>
                     <CalendarPlus className="h-4 w-4" />
-                    Generate Monthly Fees
+                    {t.fees.generateMonthlyFees}
                   </Button>
                 ) : null}
                 <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
@@ -430,7 +432,7 @@ export default function FeesPage() {
                         : "text-slate-600"
                     }`}
                   >
-                    Fee Ledger
+                    {t.fees.tabLedger}
                   </button>
                   <button
                     type="button"
@@ -441,7 +443,7 @@ export default function FeesPage() {
                         : "text-slate-600"
                     }`}
                   >
-                    Payments & Receipts
+                    {t.fees.tabPayments}
                   </button>
                   {isStaff ? (
                     <button
@@ -453,7 +455,7 @@ export default function FeesPage() {
                           : "text-slate-600"
                       }`}
                     >
-                      Collection Reports
+                      {t.fees.tabReports}
                     </button>
                   ) : null}
                 </div>
@@ -464,33 +466,29 @@ export default function FeesPage() {
           {isStaff && summary ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
-                title="Total Net Billed"
-                value={formatCurrency(summary.totals.totalBilled)}
+                title={t.fees.totalNetBilled}
+                value={fmtCurrency(summary.totals.totalBilled)}
                 icon={Wallet}
                 tone="indigo"
               />
               <StatCard
-                title="Total Collected"
-                value={formatCurrency(summary.totals.totalCollected)}
+                title={t.fees.collected}
+                value={fmtCurrency(summary.totals.totalCollected)}
                 icon={Banknote}
                 tone="emerald"
               />
               <StatCard
-                title="Outstanding Dues"
-                value={formatCurrency(summary.totals.totalDue)}
+                title={t.fees.outstandingDues}
+                value={fmtCurrency(summary.totals.totalDue)}
                 icon={AlertCircle}
                 tone="rose"
               />
               <StatCard
-                title="Top Method"
-                value={
-                  summary.byMethod.slice().sort((a, b) => b.netCollected - a.netCollected)[0]
-                    ?.method ?? "CASH"
-                }
-                subtitle={`Net: ${formatCurrency(
-                  summary.byMethod.slice().sort((a, b) => b.netCollected - a.netCollected)[0]
-                    ?.netCollected ?? 0
-                )}`}
+                title={t.fees.topMethod}
+                value={paymentMethodLabel(topMethod?.method ?? "CASH")}
+                subtitle={t.fees.netLabel(
+                  fmtCurrency(topMethod?.netCollected ?? 0)
+                )}
                 icon={CreditCard}
                 tone="amber"
               />
@@ -505,16 +503,14 @@ export default function FeesPage() {
             <Card className="overflow-hidden">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle>Student Fee Ledger</CardTitle>
-                  <CardDescription>
-                    Course-specific monthly fee bills and remaining balances
-                  </CardDescription>
+                  <CardTitle>{t.fees.ledgerTitle}</CardTitle>
+                  <CardDescription>{t.fees.ledgerDesc}</CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search student name or ID..."
+                    placeholder={t.fees.searchStudentPlaceholder}
                     className="w-48 text-xs"
                   />
                   {courses.length > 0 ? (
@@ -523,7 +519,7 @@ export default function FeesPage() {
                       onChange={(e) => setCourseFilter(e.target.value)}
                       className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                     >
-                      <option value="ALL">All Courses</option>
+                      <option value="ALL">{t.common.allCourses}</option>
                       {courses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -536,9 +532,9 @@ export default function FeesPage() {
                     onChange={(e) => setMonthFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Months</option>
-                    {MONTHS.map((m, idx) => (
-                      <option key={m} value={String(idx + 1)}>
+                    <option value="ALL">{t.fees.allMonths}</option>
+                    {t.enums.months.map((m, idx) => (
+                      <option key={idx + 1} value={String(idx + 1)}>
                         {m}
                       </option>
                     ))}
@@ -548,21 +544,22 @@ export default function FeesPage() {
                     onChange={(e) => setYearFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Years</option>
-                    <option value="2025">2025</option>
-                    <option value="2026">2026</option>
-                    <option value="2027">2027</option>
-                    <option value="2028">2028</option>
+                    <option value="ALL">{t.fees.allYears}</option>
+                    {YEAR_OPTIONS.map((y) => (
+                      <option key={y} value={String(y)}>
+                        {fmtNumber(y, { useGrouping: false })}
+                      </option>
+                    ))}
                   </select>
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Statuses</option>
-                    <option value="UNPAID">Unpaid</option>
-                    <option value="PARTIAL">Partial</option>
-                    <option value="PAID">Paid</option>
+                    <option value="ALL">{t.common.allStatuses}</option>
+                    <option value="UNPAID">{statusLabel("UNPAID")}</option>
+                    <option value="PARTIAL">{statusLabel("PARTIAL")}</option>
+                    <option value="PAID">{statusLabel("PAID")}</option>
                   </select>
                 </div>
               </CardHeader>
@@ -572,21 +569,23 @@ export default function FeesPage() {
               ) : records.length === 0 ? (
                 <CardContent>
                   <EmptyState
-                    title="No fee records found"
-                    description="Adjust filters or generate monthly tuition bills."
+                    title={t.fees.emptyLedgerTitle}
+                    description={t.fees.emptyLedgerDesc}
                   />
                 </CardContent>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Student</TableHead>
-                      <TableHead>Course / Period</TableHead>
-                      <TableHead>Net Due</TableHead>
-                      <TableHead>Paid</TableHead>
-                      <TableHead>Balance</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableHead>{t.fees.colStudent}</TableHead>
+                      <TableHead>{t.fees.colCoursePeriod}</TableHead>
+                      <TableHead>{t.fees.colNetDue}</TableHead>
+                      <TableHead>{t.fees.colPaid}</TableHead>
+                      <TableHead>{t.fees.colBalance}</TableHead>
+                      <TableHead>{t.common.status}</TableHead>
+                      <TableHead className="text-right">
+                        {t.common.actions}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -605,18 +604,18 @@ export default function FeesPage() {
                             {r.course.name}
                           </p>
                           <p className="text-xs text-slate-500">
-                            {MONTHS[r.billingMonth - 1]} {r.billingYear}
+                            {fmtMonthYear(r.billingMonth, r.billingYear)}
                             {r.discountAmount > 0
-                              ? ` • Discount ${formatCurrency(r.discountAmount)}`
+                              ? ` • ${t.fees.discountInline(fmtCurrency(r.discountAmount))}`
                               : ""}
                           </p>
                         </TableCell>
-                        <TableCell>{formatCurrency(r.netDue)}</TableCell>
+                        <TableCell>{fmtCurrency(r.netDue)}</TableCell>
                         <TableCell className="text-emerald-700 font-medium">
-                          {formatCurrency(r.amountPaid)}
+                          {fmtCurrency(r.amountPaid)}
                         </TableCell>
                         <TableCell className="font-semibold text-slate-900">
-                          {formatCurrency(r.remainingDue)}
+                          {fmtCurrency(r.remainingDue)}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={r.status} />
@@ -628,7 +627,7 @@ export default function FeesPage() {
                                 size="sm"
                                 onClick={() => openPayModal(r)}
                               >
-                                Pay
+                                {t.fees.pay}
                               </Button>
                             ) : null}
                             {isStaff ? (
@@ -641,14 +640,14 @@ export default function FeesPage() {
                                   setDiscountNotes(r.notes ?? "");
                                 }}
                               >
-                                Discount
+                                {t.fees.discountBtn}
                               </Button>
                             ) : null}
                             {isOwner ? (
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                title="Ledger Adjustment"
+                                title={t.fees.adjustBtn}
                                 onClick={() => {
                                   setAdjustTarget(r);
                                   setAdjDirection("CREDIT");
@@ -663,6 +662,7 @@ export default function FeesPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                title={t.fees.receipt}
                                 onClick={() =>
                                   void openReceipt(r.feePayments[0]!.id)
                                 }
@@ -684,16 +684,16 @@ export default function FeesPage() {
             <Card className="overflow-hidden">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle>Append-Only Payment & Ledger History</CardTitle>
+                  <CardTitle>{t.fees.paymentsHistoryTitle}</CardTitle>
                   <CardDescription>
-                    Immutable PAYMENT, REVERSAL, and ADJUSTMENT transactions
+                    {t.fees.paymentsHistoryDesc}
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Receipt #, student, or ref..."
+                    placeholder={t.fees.searchPaymentsPlaceholder}
                     className="w-48 text-xs"
                   />
                   <select
@@ -701,11 +701,17 @@ export default function FeesPage() {
                     onChange={(e) => setMethodFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Methods</option>
-                    <option value="CASH">Cash</option>
-                    <option value="BKASH">bKash</option>
-                    <option value="NAGAD">Nagad</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                    <option value="ALL">{t.common.allMethods}</option>
+                    <option value="CASH">{paymentMethodLabel("CASH")}</option>
+                    <option value="BKASH">
+                      {paymentMethodLabel("BKASH")}
+                    </option>
+                    <option value="NAGAD">
+                      {paymentMethodLabel("NAGAD")}
+                    </option>
+                    <option value="BANK_TRANSFER">
+                      {paymentMethodLabel("BANK_TRANSFER")}
+                    </option>
                   </select>
                 </div>
               </CardHeader>
@@ -714,21 +720,23 @@ export default function FeesPage() {
               ) : payments.length === 0 ? (
                 <CardContent>
                   <EmptyState
-                    title="No payment transactions found"
-                    description="Recorded payments and receipts will appear here."
+                    title={t.fees.emptyPaymentsTitle}
+                    description={t.fees.emptyPaymentsDesc}
                   />
                 </CardContent>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Receipt #</TableHead>
-                      <TableHead>Student</TableHead>
-                      <TableHead>Entry / Direction</TableHead>
-                      <TableHead>Method</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableHead>{t.fees.colReceipt}</TableHead>
+                      <TableHead>{t.fees.colStudent}</TableHead>
+                      <TableHead>{t.fees.colTypeDirection}</TableHead>
+                      <TableHead>{t.fees.colMethod}</TableHead>
+                      <TableHead>{t.fees.colAmount}</TableHead>
+                      <TableHead>{t.fees.colDate}</TableHead>
+                      <TableHead className="text-right">
+                        {t.common.actions}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -746,8 +754,11 @@ export default function FeesPage() {
                             </p>
                             <p className="text-[11px] text-slate-500">
                               {p.feeRecord.course.code} (
-                              {MONTHS[p.feeRecord.billingMonth - 1]}{" "}
-                              {p.feeRecord.billingYear})
+                              {fmtMonthYear(
+                                p.feeRecord.billingMonth,
+                                p.feeRecord.billingYear
+                              )}
+                              )
                             </p>
                           </TableCell>
                           <TableCell>
@@ -767,12 +778,15 @@ export default function FeesPage() {
                                     : "destructive"
                                 }
                               >
-                                {p.entryType} ({p.direction})
+                                {ledgerTypeLabel(p.entryType)} (
+                                {ledgerDirectionLabel(p.direction)})
                               </Badge>
                             </div>
                           </TableCell>
                           <TableCell className="text-xs">
-                            <p className="font-medium">{p.paymentMethod}</p>
+                            <p className="font-medium">
+                              {paymentMethodLabel(p.paymentMethod)}
+                            </p>
                             {p.transactionRef ? (
                               <p className="font-mono text-slate-500">
                                 {p.transactionRef}
@@ -787,10 +801,10 @@ export default function FeesPage() {
                             }`}
                           >
                             {p.direction === "CREDIT" ? "+" : "-"}
-                            {formatCurrency(p.amount)}
+                            {fmtCurrency(p.amount)}
                           </TableCell>
                           <TableCell className="text-xs">
-                            {formatDate(p.paidAt)}
+                            {fmtDate(p.paidAt)}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1.5">
@@ -800,7 +814,7 @@ export default function FeesPage() {
                                 onClick={() => void openReceipt(p.id)}
                               >
                                 <Receipt className="h-3.5 w-3.5" />
-                                Receipt
+                                {t.fees.receipt}
                               </Button>
                               {isOwner &&
                               p.entryType === "PAYMENT" &&
@@ -808,6 +822,7 @@ export default function FeesPage() {
                                 <Button
                                   size="sm"
                                   variant="ghost"
+                                  title={t.fees.reverse}
                                   className="text-rose-600"
                                   onClick={() => {
                                     setReverseTarget(p);
@@ -833,29 +848,29 @@ export default function FeesPage() {
             <div className="grid gap-6 lg:grid-cols-2">
               <Card className="overflow-hidden">
                 <CardHeader>
-                  <CardTitle>Monthly Collection Summary</CardTitle>
+                  <CardTitle>{t.fees.monthlyCollectionTitle}</CardTitle>
                 </CardHeader>
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Period</TableHead>
-                      <TableHead>Net Billed</TableHead>
-                      <TableHead>Collected</TableHead>
-                      <TableHead>Due</TableHead>
+                      <TableHead>{t.fees.colPeriod}</TableHead>
+                      <TableHead>{t.fees.colNetBilled}</TableHead>
+                      <TableHead>{t.fees.collected}</TableHead>
+                      <TableHead>{t.fees.colDue}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {summary.byMonth.map((m) => (
                       <TableRow key={`${m.year}-${m.month}`}>
                         <TableCell className="font-medium">
-                          {MONTHS[m.month - 1]} {m.year}
+                          {fmtMonthYear(m.month, m.year)}
                         </TableCell>
-                        <TableCell>{formatCurrency(m.billed)}</TableCell>
+                        <TableCell>{fmtCurrency(m.billed)}</TableCell>
                         <TableCell className="text-emerald-700 font-medium">
-                          {formatCurrency(m.collected)}
+                          {fmtCurrency(m.collected)}
                         </TableCell>
                         <TableCell className="text-rose-700 font-medium">
-                          {formatCurrency(m.due)}
+                          {fmtCurrency(m.due)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -865,21 +880,25 @@ export default function FeesPage() {
 
               <Card className="overflow-hidden">
                 <CardHeader>
-                  <CardTitle>Collection by Payment Method</CardTitle>
+                  <CardTitle>{t.fees.methodBreakdownTitle}</CardTitle>
                 </CardHeader>
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Method</TableHead>
-                      <TableHead className="text-right">Net Collected</TableHead>
+                      <TableHead>{t.fees.colMethod}</TableHead>
+                      <TableHead className="text-right">
+                        {t.fees.colNetCollected}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {summary.byMethod.map((m) => (
                       <TableRow key={m.method}>
-                        <TableCell className="font-medium">{m.method}</TableCell>
+                        <TableCell className="font-medium">
+                          {paymentMethodLabel(m.method)}
+                        </TableCell>
                         <TableCell className="text-right font-semibold text-slate-900">
-                          {formatCurrency(m.netCollected)}
+                          {fmtCurrency(m.netCollected)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -894,27 +913,26 @@ export default function FeesPage() {
         <Dialog open={generateOpen} onOpenChange={setGenerateOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Generate Monthly Tuition Fees</DialogTitle>
+              <DialogTitle>{t.fees.genDialogTitle}</DialogTitle>
               <DialogDescription>
-                Generates course-specific monthly fee bills for active
-                enrollments (Due day{" "}
-                {user?.tenant?.websiteConfig?.defaultFeeDueDay ?? 10} from
-                Institution Settings) while skipping existing records.
+                {t.fees.genDialogDesc(
+                  fmtNumber(user?.tenant?.websiteConfig?.defaultFeeDueDay ?? 10)
+                )}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Billing Month
+                    {t.fees.billingMonth}
                   </label>
                   <select
                     value={genMonth}
                     onChange={(e) => setGenMonth(Number(e.target.value))}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    {MONTHS.map((m, idx) => (
-                      <option key={m} value={idx + 1}>
+                    {t.enums.months.map((m, idx) => (
+                      <option key={idx + 1} value={idx + 1}>
                         {m}
                       </option>
                     ))}
@@ -922,7 +940,7 @@ export default function FeesPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Billing Year
+                    {t.fees.billingYear}
                   </label>
                   <Input
                     type="number"
@@ -933,14 +951,14 @@ export default function FeesPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Course Filter (Optional)
+                  {t.fees.courseFilterOptional}
                 </label>
                 <select
                   value={genCourseId}
                   onChange={(e) => setGenCourseId(e.target.value)}
                   className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                 >
-                  <option value="">All Active Courses</option>
+                  <option value="">{t.common.allActiveCourses}</option>
                   {courses.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -951,13 +969,13 @@ export default function FeesPage() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setGenerateOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={generating}
                 onClick={() => void handleGenerateFees()}
               >
-                {generating ? "Generating..." : "Generate Bills"}
+                {generating ? t.fees.generating : t.fees.generateBills}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -972,10 +990,14 @@ export default function FeesPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Record Tuition Payment</DialogTitle>
+              <DialogTitle>{t.fees.payDialogTitle}</DialogTitle>
               <DialogDescription>
                 {payTarget
-                  ? `${payTarget.student.fullName} (${payTarget.course.name}) — Remaining Balance: ${formatCurrency(payTarget.remainingDue)}`
+                  ? t.fees.payDialogDesc(
+                      payTarget.student.fullName,
+                      payTarget.course.name,
+                      fmtCurrency(payTarget.remainingDue)
+                    )
                   : ""}
               </DialogDescription>
             </DialogHeader>
@@ -983,7 +1005,7 @@ export default function FeesPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Amount (৳) *
+                    {t.fees.amountLabel}
                   </label>
                   <Input
                     type="number"
@@ -993,7 +1015,7 @@ export default function FeesPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Payment Method *
+                    {t.fees.paymentMethodLabel}
                   </label>
                   <select
                     value={payMethod}
@@ -1002,43 +1024,49 @@ export default function FeesPage() {
                     }
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="CASH">Cash</option>
-                    <option value="BKASH">bKash</option>
-                    <option value="NAGAD">Nagad</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                    <option value="CASH">{paymentMethodLabel("CASH")}</option>
+                    <option value="BKASH">
+                      {paymentMethodLabel("BKASH")}
+                    </option>
+                    <option value="NAGAD">
+                      {paymentMethodLabel("NAGAD")}
+                    </option>
+                    <option value="BANK_TRANSFER">
+                      {paymentMethodLabel("BANK_TRANSFER")}
+                    </option>
                   </select>
                 </div>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Transaction Reference (Optional)
+                  {t.fees.trxRefLabel}
                 </label>
                 <Input
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
-                  placeholder="bKash/Nagad/Bank TrxID"
+                  placeholder={t.fees.trxRefPlaceholder}
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Notes
+                  {t.fees.notesLabel}
                 </label>
                 <Input
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
-                  placeholder="Optional receipt note"
+                  placeholder={t.fees.optionalReceiptNote}
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setPayTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={paying}
                 onClick={() => void handleRecordPayment()}
               >
-                {paying ? "Processing..." : "Record & Generate Receipt"}
+                {paying ? t.common.processing : t.fees.recordGenerateReceipt}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1053,17 +1081,20 @@ export default function FeesPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Update Fee Discount</DialogTitle>
+              <DialogTitle>{t.fees.discountDialogTitle}</DialogTitle>
               <DialogDescription>
                 {discountTarget
-                  ? `${discountTarget.student.fullName} — Base Fee: ${formatCurrency(discountTarget.amountDue)}`
+                  ? t.fees.discountDialogDesc(
+                      discountTarget.student.fullName,
+                      fmtCurrency(discountTarget.amountDue)
+                    )
                   : ""}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Discount Amount (৳)
+                  {t.fees.discountAmountLabel}
                 </label>
                 <Input
                   type="number"
@@ -1073,7 +1104,7 @@ export default function FeesPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Reason / Notes
+                  {t.fees.reasonNotes}
                 </label>
                 <Input
                   value={discountNotes}
@@ -1083,13 +1114,13 @@ export default function FeesPage() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setDiscountTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={savingDiscount}
                 onClick={() => void handleSaveDiscount()}
               >
-                {savingDiscount ? "Saving..." : "Apply Discount"}
+                {savingDiscount ? t.common.saving : t.fees.saveDiscount}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1104,16 +1135,22 @@ export default function FeesPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Post Ledger Adjustment</DialogTitle>
+              <DialogTitle>{t.fees.adjustDialogTitle}</DialogTitle>
               <DialogDescription>
-                Append-only adjustment entry for {adjustTarget?.student.fullName}.
+                {adjustTarget
+                  ? t.fees.adjustDialogDesc(
+                      adjustTarget.student.fullName,
+                      fmtCurrency(adjustTarget.netDue),
+                      fmtCurrency(adjustTarget.amountPaid)
+                    )
+                  : ""}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Direction *
+                    {t.fees.directionLabel}
                   </label>
                   <select
                     value={adjDirection}
@@ -1122,13 +1159,13 @@ export default function FeesPage() {
                     }
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="CREDIT">CREDIT (Increase Paid)</option>
-                    <option value="DEBIT">DEBIT (Decrease Paid)</option>
+                    <option value="CREDIT">{t.fees.creditDirection}</option>
+                    <option value="DEBIT">{t.fees.debitDirection}</option>
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Amount (৳) *
+                    {t.fees.amountLabel}
                   </label>
                   <Input
                     type="number"
@@ -1139,24 +1176,24 @@ export default function FeesPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Audit Reason *
+                  {t.fees.reasonRequired}
                 </label>
                 <Input
                   value={adjReason}
                   onChange={(e) => setAdjReason(e.target.value)}
-                  placeholder="Required explanation for audit trail"
+                  placeholder={t.fees.reasonPlaceholder}
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setAdjustTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={adjusting || !adjReason.trim()}
                 onClick={() => void handleCreateAdjustment()}
               >
-                {adjusting ? "Posting..." : "Post Adjustment"}
+                {adjusting ? t.common.processing : t.fees.postAdjustment}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1171,16 +1208,22 @@ export default function FeesPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Reverse Payment ({reverseTarget?.receiptNumber})</DialogTitle>
+              <DialogTitle>
+                {t.fees.reverseDialogTitle(reverseTarget?.receiptNumber ?? "")}
+              </DialogTitle>
               <DialogDescription>
-                Creates an append-only REVERSAL (DEBIT) entry and updates the
-                student&apos;s fee balance transactionally.
+                {reverseTarget
+                  ? t.fees.reverseDialogDesc(
+                      reverseTarget.student.fullName,
+                      fmtCurrency(reverseTarget.amount)
+                    )
+                  : ""}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Reversal Amount (৳) *
+                  {t.fees.reversalAmountLabel}
                 </label>
                 <Input
                   type="number"
@@ -1190,25 +1233,25 @@ export default function FeesPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Reversal Reason *
+                  {t.fees.reversalReasonLabel}
                 </label>
                 <Input
                   value={revReason}
                   onChange={(e) => setRevReason(e.target.value)}
-                  placeholder="e.g. Incorrect entry / bounced transfer"
+                  placeholder={t.fees.reversalReasonPlaceholder}
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setReverseTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 variant="destructive"
                 disabled={reversing || !revReason.trim()}
                 onClick={() => void handleReversePayment()}
               >
-                {reversing ? "Reversing..." : "Confirm Reversal"}
+                {reversing ? t.common.processing : t.fees.confirmReversal}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1232,37 +1275,42 @@ export default function FeesPage() {
                     {receipt.tenant.name}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {receipt.tenant.address || "Dhanmondi, Dhaka"} •{" "}
-                    {receipt.tenant.phone || ""}
+                    {[receipt.tenant.address, receipt.tenant.phone]
+                      .filter(Boolean)
+                      .join(" • ")}
                   </p>
                   <Badge className="mt-2" variant="secondary">
-                    OFFICIAL PAYMENT RECEIPT
+                    {t.fees.officialReceiptBadge}
                   </Badge>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div>
-                    <p className="text-slate-500">Receipt No.</p>
+                    <p className="text-slate-500">{t.fees.receiptNoLabel}</p>
                     <p className="font-mono font-semibold text-slate-900">
                       {receipt.receiptNumber}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-slate-500">Transaction Date</p>
+                    <p className="text-slate-500">
+                      {t.fees.transactionDateLabel}
+                    </p>
                     <p className="font-medium text-slate-900">
-                      {formatDateTime(receipt.paidAt)}
+                      {fmtDateTime(receipt.paidAt)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Student</p>
+                    <p className="text-slate-500">{t.fees.studentLabel}</p>
                     <p className="font-semibold text-slate-900">
                       {receipt.student.fullName} ({receipt.student.studentCode})
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-slate-500">Payment Method</p>
+                    <p className="text-slate-500">
+                      {t.fees.paymentMethodReceiptLabel}
+                    </p>
                     <p className="font-medium text-slate-900">
-                      {receipt.paymentMethod}
+                      {paymentMethodLabel(receipt.paymentMethod)}
                       {receipt.transactionRef
                         ? ` (${receipt.transactionRef})`
                         : ""}
@@ -1272,28 +1320,36 @@ export default function FeesPage() {
 
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Course & Period</span>
+                    <span className="text-slate-600">
+                      {t.fees.coursePeriodReceiptLabel}
+                    </span>
                     <span className="font-medium text-slate-900">
                       {receipt.feeRecord.course.name} (
-                      {MONTHS[receipt.feeRecord.billingMonth - 1]}{" "}
-                      {receipt.feeRecord.billingYear})
+                      {fmtMonthYear(
+                        receipt.feeRecord.billingMonth,
+                        receipt.feeRecord.billingYear
+                      )}
+                      )
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Entry Type</span>
+                    <span className="text-slate-600">
+                      {t.fees.entryTypeLabel}
+                    </span>
                     <span className="font-medium">
-                      {receipt.entryType} ({receipt.direction})
+                      {ledgerTypeLabel(receipt.entryType)} (
+                      {ledgerDirectionLabel(receipt.direction)})
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
-                    <span>Transaction Amount</span>
-                    <span>{formatCurrency(receipt.amount)}</span>
+                    <span>{t.fees.transactionAmountLabel}</span>
+                    <span>{fmtCurrency(receipt.amount)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Total Paid on Bill</span>
+                    <span>{t.fees.totalPaidOnBillLabel}</span>
                     <span>
-                      {formatCurrency(receipt.feeRecord.amountPaid)} /{" "}
-                      {formatCurrency(
+                      {fmtCurrency(receipt.feeRecord.amountPaid)} /{" "}
+                      {fmtCurrency(
                         receipt.feeRecord.amountDue -
                           receipt.feeRecord.discountAmount
                       )}
@@ -1303,24 +1359,28 @@ export default function FeesPage() {
 
                 {receipt.notes ? (
                   <p className="text-xs text-slate-600">
-                    <strong>Notes:</strong> {receipt.notes}
+                    <strong>{t.fees.notesPrefix}</strong> {receipt.notes}
                   </p>
                 ) : null}
 
                 <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100">
                   <span>
-                    Recorded by: {receipt.recordedBy?.name || "System"}
+                    {t.fees.recordedByLabel}{" "}
+                    {receipt.recordedBy?.name || t.fees.recordedBySystem}
                   </span>
-                  <span>Status: {receipt.feeRecord.status}</span>
+                  <span>
+                    {t.fees.statusReceiptLabel}{" "}
+                    {statusLabel(receipt.feeRecord.status)}
+                  </span>
                 </div>
 
                 <DialogFooter className="no-print print:hidden">
                   <Button variant="outline" onClick={() => setReceipt(null)}>
-                    Close
+                    {t.common.close}
                   </Button>
                   <Button onClick={() => window.print()}>
                     <Printer className="h-4 w-4" />
-                    Print Receipt
+                    {t.fees.printReceipt}
                   </Button>
                 </DialogFooter>
               </div>

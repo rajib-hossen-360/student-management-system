@@ -38,9 +38,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { AttendanceSheetData, BatchItem, StudentItem } from "@/types/phase4";
 
 type AttendanceMark = "PRESENT" | "ABSENT" | "LATE";
@@ -77,6 +77,8 @@ interface AttendanceReportData {
 
 export default function AttendancePage() {
   const { user, token } = useAuth();
+  const { t, fmtDate, fmtNumber, fmtPercent, statusLabel, apiErrorMessage } =
+    useLanguage();
   const canMark =
     user?.role === "CENTER_OWNER" ||
     user?.role === "ADMIN_STAFF" ||
@@ -148,9 +150,7 @@ export default function AttendancePage() {
       );
       return;
     }
-    if (
-      !["CENTER_OWNER", "ADMIN_STAFF", "TEACHER"].includes(user.role)
-    )
+    if (!["CENTER_OWNER", "ADMIN_STAFF", "TEACHER"].includes(user.role))
       return;
     try {
       const res = await apiFetch<StudentItem[]>("/students?limit=200", {
@@ -195,15 +195,18 @@ export default function AttendancePage() {
       }
       setMarksMap(nextMarks);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load attendance sheet"
-      );
+      setError(apiErrorMessage(err, t.attendance.loadSheetFailed));
     } finally {
       setSheetLoading(false);
     }
-  }, [token, canMark, selectedBatchId, selectedDate]);
+  }, [
+    token,
+    canMark,
+    selectedBatchId,
+    selectedDate,
+    apiErrorMessage,
+    t.attendance.loadSheetFailed,
+  ]);
 
   useEffect(() => {
     if (tab === "mark") {
@@ -231,7 +234,8 @@ export default function AttendancePage() {
       if (historyBatchFilter !== "ALL") params.set("batchId", historyBatchFilter);
       if (historyStudentFilter !== "ALL")
         params.set("studentId", historyStudentFilter);
-      if (historyStatusFilter !== "ALL") params.set("status", historyStatusFilter);
+      if (historyStatusFilter !== "ALL")
+        params.set("status", historyStatusFilter);
       if (historyFrom) params.set("from", historyFrom);
       if (historyTo) params.set("to", historyTo);
       const res = await apiFetch<HistoryItem[]>(
@@ -240,9 +244,7 @@ export default function AttendancePage() {
       );
       setHistory(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load history"
-      );
+      setError(apiErrorMessage(err, t.attendance.loadHistoryFailed));
     } finally {
       setHistoryLoading(false);
     }
@@ -254,6 +256,8 @@ export default function AttendancePage() {
     historyStatusFilter,
     historyFrom,
     historyTo,
+    apiErrorMessage,
+    t.attendance.loadHistoryFailed,
   ]);
 
   const loadReport = useCallback(async () => {
@@ -284,9 +288,7 @@ export default function AttendancePage() {
       );
       setReport(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load report"
-      );
+      setError(apiErrorMessage(err, t.attendance.loadReportFailed));
     } finally {
       setReportLoading(false);
     }
@@ -297,6 +299,8 @@ export default function AttendancePage() {
     historyStudentFilter,
     historyFrom,
     historyTo,
+    apiErrorMessage,
+    t.attendance.loadReportFailed,
   ]);
 
   useEffect(() => {
@@ -334,13 +338,15 @@ export default function AttendancePage() {
         }),
       });
       toast.success(
-        `Saved attendance for ${records.length} students (${selectedDate})`
+        t.attendance.savedToast(
+          fmtNumber(records.length),
+          sheet.batch.name,
+          fmtDate(selectedDate)
+        )
       );
       await loadSheet();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save attendance"
-      );
+      toast.error(apiErrorMessage(err, t.attendance.saveFailed));
     } finally {
       setSaving(false);
     }
@@ -369,8 +375,8 @@ export default function AttendancePage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Attendance Management"
-            description="Batch-based daily attendance marking, historical logs, and attendance rate reports."
+            title={t.attendance.pageTitle}
+            description={t.attendance.pageDesc}
             actions={
               <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
                 {canMark ? (
@@ -383,7 +389,7 @@ export default function AttendancePage() {
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    Daily Marking
+                    {t.attendance.tabMark}
                   </button>
                 ) : null}
                 <button
@@ -395,7 +401,7 @@ export default function AttendancePage() {
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  History
+                  {t.attendance.tabHistory}
                 </button>
                 <button
                   type="button"
@@ -406,7 +412,7 @@ export default function AttendancePage() {
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  Reports
+                  {t.attendance.tabReports}
                 </button>
               </div>
             }
@@ -431,7 +437,7 @@ export default function AttendancePage() {
                     <div className="grid gap-3 sm:grid-cols-2 flex-1 max-w-xl">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Select Batch
+                          {t.attendance.batch}
                         </label>
                         <select
                           value={selectedBatchId}
@@ -447,7 +453,7 @@ export default function AttendancePage() {
                       </div>
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-700">
-                          Attendance Date
+                          {t.attendance.date}
                         </label>
                         <div className="flex gap-2">
                           <Input
@@ -465,7 +471,7 @@ export default function AttendancePage() {
                               )
                             }
                           >
-                            Today
+                            {t.attendance.today}
                           </Button>
                         </div>
                       </div>
@@ -479,7 +485,7 @@ export default function AttendancePage() {
                         disabled={!sheet || sheet.rows.length === 0}
                       >
                         <CheckCheck className="h-4 w-4" />
-                        Mark All Present
+                        {t.attendance.markAllPresent}
                       </Button>
                       <Button
                         type="button"
@@ -487,7 +493,9 @@ export default function AttendancePage() {
                         onClick={() => void handleSaveSheet()}
                       >
                         <Save className="h-4 w-4" />
-                        {saving ? "Saving..." : "Save Attendance"}
+                        {saving
+                          ? t.common.saving
+                          : t.attendance.saveAttendance}
                       </Button>
                     </div>
                   </div>
@@ -496,26 +504,26 @@ export default function AttendancePage() {
 
               <div className="grid gap-4 sm:grid-cols-4">
                 <StatCard
-                  title="Enrolled"
-                  value={sheet?.rows.length ?? 0}
+                  title={t.attendance.enrolled}
+                  value={fmtNumber(sheet?.rows.length ?? 0)}
                   icon={CalendarCheck}
                   tone="indigo"
                 />
                 <StatCard
-                  title="Present"
-                  value={sheetStats.present}
+                  title={t.attendance.present}
+                  value={fmtNumber(sheetStats.present)}
                   icon={UserCheck}
                   tone="emerald"
                 />
                 <StatCard
-                  title="Late"
-                  value={sheetStats.late}
+                  title={t.attendance.late}
+                  value={fmtNumber(sheetStats.late)}
                   icon={Clock}
                   tone="amber"
                 />
                 <StatCard
-                  title="Absent"
-                  value={sheetStats.absent}
+                  title={t.attendance.absent}
+                  value={fmtNumber(sheetStats.absent)}
                   icon={UserX}
                   tone="rose"
                 />
@@ -523,13 +531,21 @@ export default function AttendancePage() {
 
               <Card className="overflow-hidden">
                 <CardHeader>
-                  <CardTitle>
-                    {sheet ? `${sheet.batch.name} — ${selectedDate}` : "Roll Call"}
+                  <CardTitle className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {sheet
+                        ? t.attendance.rollCallTitle(
+                            sheet.batch.name,
+                            sheet.batch.code
+                          )
+                        : t.attendance.tabMark}
+                    </span>
+                    <Badge variant="outline">{fmtDate(selectedDate)}</Badge>
                   </CardTitle>
                   <CardDescription>
                     {sheet && sheet.summary.markedCount > 0
-                      ? `Previously recorded (${sheet.summary.markedCount} students). Updating saves via upsert without duplicates.`
-                      : "Mark Present, Late, or Absent for each enrolled student."}
+                      ? t.attendance.rollCallAlreadyMarked
+                      : t.attendance.rollCallNewSession}
                   </CardDescription>
                 </CardHeader>
                 {sheetLoading ? (
@@ -537,17 +553,17 @@ export default function AttendancePage() {
                 ) : !sheet || sheet.rows.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No enrolled students in this batch"
-                      description="Enroll students into the batch before marking attendance."
+                      title={t.attendance.noStudentsTitle}
+                      description={t.attendance.noStudentsDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Student</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Remarks</TableHead>
+                        <TableHead>{t.attendance.colStudent}</TableHead>
+                        <TableHead>{t.attendance.colMarkStatus}</TableHead>
+                        <TableHead>{t.attendance.colRemarks}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -569,17 +585,17 @@ export default function AttendancePage() {
                                   [
                                     {
                                       val: "PRESENT",
-                                      label: "Present",
+                                      label: t.attendance.present,
                                       active: "bg-emerald-600 text-white",
                                     },
                                     {
                                       val: "LATE",
-                                      label: "Late",
+                                      label: t.attendance.late,
                                       active: "bg-amber-500 text-white",
                                     },
                                     {
                                       val: "ABSENT",
-                                      label: "Absent",
+                                      label: t.attendance.absent,
                                       active: "bg-rose-600 text-white",
                                     },
                                   ] as const
@@ -621,7 +637,7 @@ export default function AttendancePage() {
                                     },
                                   }))
                                 }
-                                placeholder="Optional note..."
+                                placeholder={t.attendance.optionalNote}
                                 className="h-8 max-w-xs text-xs"
                               />
                             </TableCell>
@@ -639,10 +655,8 @@ export default function AttendancePage() {
             <Card className="overflow-hidden">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle>Attendance History</CardTitle>
-                  <CardDescription>
-                    Filter recorded attendance across dates and batches
-                  </CardDescription>
+                  <CardTitle>{t.attendance.historyTitle}</CardTitle>
+                  <CardDescription>{t.attendance.historyDesc}</CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {batches.length > 0 ? (
@@ -651,7 +665,7 @@ export default function AttendancePage() {
                       onChange={(e) => setHistoryBatchFilter(e.target.value)}
                       className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                     >
-                      <option value="ALL">All Batches</option>
+                      <option value="ALL">{t.common.allBatches}</option>
                       {batches.map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.name}
@@ -665,7 +679,7 @@ export default function AttendancePage() {
                       onChange={(e) => setHistoryStudentFilter(e.target.value)}
                       className="h-9 max-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                     >
-                      <option value="ALL">All Students</option>
+                      <option value="ALL">{t.common.allStudents}</option>
                       {studentOptions.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.fullName} ({s.studentCode})
@@ -678,10 +692,10 @@ export default function AttendancePage() {
                     onChange={(e) => setHistoryStatusFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Statuses</option>
-                    <option value="PRESENT">Present</option>
-                    <option value="LATE">Late</option>
-                    <option value="ABSENT">Absent</option>
+                    <option value="ALL">{t.common.allStatuses}</option>
+                    <option value="PRESENT">{statusLabel("PRESENT")}</option>
+                    <option value="LATE">{statusLabel("LATE")}</option>
+                    <option value="ABSENT">{statusLabel("ABSENT")}</option>
                   </select>
                   <Input
                     type="date"
@@ -702,25 +716,25 @@ export default function AttendancePage() {
               ) : history.length === 0 ? (
                 <CardContent>
                   <EmptyState
-                    title="No attendance records match"
-                    description="Adjust your batch or date range filters."
+                    title={t.attendance.noHistoryTitle}
+                    description={t.attendance.noHistoryDesc}
                   />
                 </CardContent>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Date</TableHead>
-                      <TableHead>Student</TableHead>
-                      <TableHead>Batch</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Marked By</TableHead>
+                      <TableHead>{t.attendance.colDate}</TableHead>
+                      <TableHead>{t.attendance.colStudent}</TableHead>
+                      <TableHead>{t.attendance.colBatch}</TableHead>
+                      <TableHead>{t.common.status}</TableHead>
+                      <TableHead>{t.attendance.colMarkedBy}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {history.map((h) => (
                       <TableRow key={h.id}>
-                        <TableCell>{formatDate(h.date)}</TableCell>
+                        <TableCell>{fmtDate(h.date)}</TableCell>
                         <TableCell>
                           <p className="font-medium text-slate-900">
                             {h.student.fullName}
@@ -753,29 +767,31 @@ export default function AttendancePage() {
                   <StatCard
                     title={
                       user?.role === "GUARDIAN" && historyStudentFilter === "ALL"
-                        ? "Combined Attendance Rate"
-                        : "Attendance Rate"
+                        ? t.attendance.combinedAttendanceRate
+                        : t.attendance.attendanceRate
                     }
-                    value={`${report.overall.rate}%`}
-                    subtitle={`${report.overall.totalRecords} total records`}
+                    value={fmtPercent(report.overall.rate)}
+                    subtitle={t.attendance.totalRecordsLabel(
+                      fmtNumber(report.overall.totalRecords)
+                    )}
                     icon={CalendarCheck}
                     tone="indigo"
                   />
                   <StatCard
-                    title="Present"
-                    value={report.overall.present}
+                    title={t.attendance.present}
+                    value={fmtNumber(report.overall.present)}
                     icon={UserCheck}
                     tone="emerald"
                   />
                   <StatCard
-                    title="Late"
-                    value={report.overall.late}
+                    title={t.attendance.late}
+                    value={fmtNumber(report.overall.late)}
                     icon={Clock}
                     tone="amber"
                   />
                   <StatCard
-                    title="Absent"
-                    value={report.overall.absent}
+                    title={t.attendance.absent}
+                    value={fmtNumber(report.overall.absent)}
                     icon={UserX}
                     tone="rose"
                   />
@@ -785,9 +801,9 @@ export default function AttendancePage() {
               <Card className="overflow-hidden">
                 <CardHeader className="flex flex-row items-center justify-between">
                   <div>
-                    <CardTitle>Student Attendance Report</CardTitle>
+                    <CardTitle>{t.attendance.studentReportTitle}</CardTitle>
                     <CardDescription>
-                      Cumulative presence breakdown per student
+                      {t.attendance.studentReportDesc}
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -797,7 +813,7 @@ export default function AttendancePage() {
                         onChange={(e) => setHistoryBatchFilter(e.target.value)}
                         className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                       >
-                        <option value="ALL">All Batches</option>
+                        <option value="ALL">{t.common.allBatches}</option>
                         {batches.map((b) => (
                           <option key={b.id} value={b.id}>
                             {b.name}
@@ -808,10 +824,12 @@ export default function AttendancePage() {
                     {studentOptions.length > 0 ? (
                       <select
                         value={historyStudentFilter}
-                        onChange={(e) => setHistoryStudentFilter(e.target.value)}
+                        onChange={(e) =>
+                          setHistoryStudentFilter(e.target.value)
+                        }
                         className="h-9 max-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                       >
-                        <option value="ALL">All Students</option>
+                        <option value="ALL">{t.common.allStudents}</option>
                         {studentOptions.map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.fullName} ({s.studentCode})
@@ -826,20 +844,20 @@ export default function AttendancePage() {
                 ) : !report || report.students.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No report data"
-                      description="Attendance summaries appear once sessions are recorded."
+                      title={t.attendance.noReportTitle}
+                      description={t.attendance.noReportDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Student</TableHead>
-                        <TableHead>Present</TableHead>
-                        <TableHead>Late</TableHead>
-                        <TableHead>Absent</TableHead>
-                        <TableHead>Sessions</TableHead>
-                        <TableHead>Rate</TableHead>
+                        <TableHead>{t.attendance.colStudent}</TableHead>
+                        <TableHead>{t.attendance.present}</TableHead>
+                        <TableHead>{t.attendance.late}</TableHead>
+                        <TableHead>{t.attendance.absent}</TableHead>
+                        <TableHead>{t.attendance.colSessions}</TableHead>
+                        <TableHead>{t.attendance.colRate}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -854,15 +872,15 @@ export default function AttendancePage() {
                             </p>
                           </TableCell>
                           <TableCell className="text-emerald-700 font-medium">
-                            {s.present}
+                            {fmtNumber(s.present)}
                           </TableCell>
                           <TableCell className="text-amber-700 font-medium">
-                            {s.late}
+                            {fmtNumber(s.late)}
                           </TableCell>
                           <TableCell className="text-rose-700 font-medium">
-                            {s.absent}
+                            {fmtNumber(s.absent)}
                           </TableCell>
-                          <TableCell>{s.total}</TableCell>
+                          <TableCell>{fmtNumber(s.total)}</TableCell>
                           <TableCell>
                             <Badge
                               variant={
@@ -873,7 +891,7 @@ export default function AttendancePage() {
                                     : "destructive"
                               }
                             >
-                              {s.rate}%
+                              {fmtPercent(s.rate)}
                             </Badge>
                           </TableCell>
                         </TableRow>

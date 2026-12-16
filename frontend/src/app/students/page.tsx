@@ -35,39 +35,84 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { BatchItem, CourseItem, StudentItem } from "@/types/phase4";
 
-const studentFormSchema = z.object({
-  fullName: z.string().trim().min(2, "Full name is required").max(120),
-  phone: z.string().trim().min(6, "Phone number is required").max(30),
-  email: z.string().trim().email("Invalid email").or(z.literal("")),
-  address: z.string().trim().max(255).optional(),
-  gender: z.enum(["MALE", "FEMALE", "OTHER", ""]),
-  dateOfBirth: z.string().optional(),
-  guardianName: z.string().trim().min(2, "Guardian name is required").max(120),
-  guardianPhone: z.string().trim().min(6, "Guardian phone is required").max(30),
-  guardianRelation: z.string().trim().min(2).max(50),
-  admissionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
-  primaryCourseId: z.string().min(1, "Select primary course"),
-  status: z.enum(["ACTIVE", "INACTIVE", "GRADUATED", "DROPPED"]),
-  avatarUrl: z
-    .union([
-      z.literal(""),
-      z.string().trim().url("Must be a valid http(s) URL"),
-    ])
-    .optional(),
-  guardianUserId: z.string().optional(),
-});
-
-type StudentFormValues = z.infer<typeof studentFormSchema>;
+interface StudentFormValues {
+  fullName: string;
+  phone: string;
+  email: string;
+  address?: string;
+  gender: "MALE" | "FEMALE" | "OTHER" | "";
+  dateOfBirth?: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianRelation: string;
+  admissionDate: string;
+  primaryCourseId: string;
+  status: "ACTIVE" | "INACTIVE" | "GRADUATED" | "DROPPED";
+  avatarUrl?: string;
+  guardianUserId?: string;
+}
 
 export default function StudentsPage() {
   const { user, token } = useAuth();
+  const { t, fmtDate, fmtNumber, genderLabel, statusLabel, apiErrorMessage } =
+    useLanguage();
   const canEdit =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
+
+  const studentFormSchema = useMemo(
+    () =>
+      z.object({
+        fullName: z
+          .string()
+          .trim()
+          .min(2, t.common.validation.required)
+          .max(120),
+        phone: z
+          .string()
+          .trim()
+          .min(6, t.common.validation.required)
+          .max(30),
+        email: z
+          .string()
+          .trim()
+          .email(t.common.validation.invalidEmail)
+          .or(z.literal("")),
+        address: z.string().trim().max(255).optional(),
+        gender: z.enum(["MALE", "FEMALE", "OTHER", ""]),
+        dateOfBirth: z.string().optional(),
+        guardianName: z
+          .string()
+          .trim()
+          .min(2, t.common.validation.required)
+          .max(120),
+        guardianPhone: z
+          .string()
+          .trim()
+          .min(6, t.common.validation.required)
+          .max(30),
+        guardianRelation: z.string().trim().min(2).max(50),
+        admissionDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, t.common.validation.invalidDate),
+        primaryCourseId: z
+          .string()
+          .min(1, t.common.validation.selectCourse),
+        status: z.enum(["ACTIVE", "INACTIVE", "GRADUATED", "DROPPED"]),
+        avatarUrl: z
+          .union([
+            z.literal(""),
+            z.string().trim().url(t.common.validation.validUrl),
+          ])
+          .optional(),
+        guardianUserId: z.string().optional(),
+      }),
+    [t]
+  );
 
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [courses, setCourses] = useState<CourseItem[]>([]);
@@ -151,13 +196,20 @@ export default function StudentsPage() {
       setCourses(cRes.data);
       setGuardianOptions(gRes.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load students"
-      );
+      setError(apiErrorMessage(err, t.students.loadFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, courseFilter, batchFilter, statusFilter, user?.role]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    token,
+    courseFilter,
+    batchFilter,
+    statusFilter,
+    user?.role,
+    apiErrorMessage,
+    t.students.loadFailed,
+  ]);
 
   useEffect(() => {
     void loadData();
@@ -237,7 +289,7 @@ export default function StudentsPage() {
             avatarUrl: values.avatarUrl?.trim() || null,
           }),
         });
-        toast.success("Student updated successfully");
+        toast.success(t.students.updatedToast);
       } else {
         await apiFetch("/students", {
           method: "POST",
@@ -260,14 +312,12 @@ export default function StudentsPage() {
             guardianUserId: values.guardianUserId || null,
           }),
         });
-        toast.success("Student registered with auto Student ID");
+        toast.success(t.students.createdToast);
       }
       setFormOpen(false);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save student"
-      );
+      toast.error(apiErrorMessage(err, t.students.saveFailed));
     }
   }
 
@@ -279,13 +329,11 @@ export default function StudentsPage() {
         method: "DELETE",
         token,
       });
-      toast.success(`${archiveTarget.fullName} archived`);
+      toast.success(t.students.archivedToast(archiveTarget.fullName));
       setArchiveTarget(null);
       await loadData();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to archive student"
-      );
+      toast.error(apiErrorMessage(err, t.students.archiveFailed));
     } finally {
       setArchiving(false);
     }
@@ -296,17 +344,20 @@ export default function StudentsPage() {
     const multiBatch = students.filter(
       (s) => s.studentBatches.length > 1
     ).length;
-    const graduated = students.filter((s) => s.status === "GRADUATED").length;
-    return { total: students.length, active, multiBatch, graduated };
+    const inactiveOrGrad = students.filter(
+      (s) => s.status !== "ACTIVE"
+    ).length;
+    return { total: students.length, active, multiBatch, inactiveOrGrad };
   }, [students]);
 
   const columns: DataTableColumn<StudentItem>[] = [
     {
       key: "student",
-      header: "Student",
+      header: t.students.colStudent,
       render: (s) => (
         <div className="flex items-center gap-3">
           {s.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={s.avatarUrl}
               alt={s.fullName}
@@ -338,7 +389,7 @@ export default function StudentsPage() {
     },
     {
       key: "course",
-      header: "Course & Batches",
+      header: t.students.colCourseBatches,
       render: (s) => (
         <div className="space-y-1">
           <p className="text-xs font-medium text-slate-800">
@@ -346,7 +397,9 @@ export default function StudentsPage() {
           </p>
           <div className="flex flex-wrap gap-1">
             {s.studentBatches.length === 0 ? (
-              <span className="text-[11px] text-slate-400">No batch</span>
+              <span className="text-[11px] text-slate-400">
+                {t.students.noBatchAssigned}
+              </span>
             ) : (
               s.studentBatches.map((sb) => (
                 <Badge key={sb.batch.id} variant="outline">
@@ -360,7 +413,7 @@ export default function StudentsPage() {
     },
     {
       key: "guardian",
-      header: "Guardian",
+      header: t.students.colGuardian,
       render: (s) => (
         <div className="text-xs text-slate-600">
           <p className="font-medium text-slate-800">{s.guardianName}</p>
@@ -370,24 +423,24 @@ export default function StudentsPage() {
     },
     {
       key: "admissionDate",
-      header: "Admitted",
-      render: (s) => formatDate(s.admissionDate),
+      header: t.students.colAdmitted,
+      render: (s) => fmtDate(s.admissionDate),
     },
     {
       key: "status",
-      header: "Status",
+      header: t.common.status,
       render: (s) => <StatusBadge status={s.status} />,
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
       render: (s) => (
         <div className="flex justify-end gap-1">
           <Button size="sm" variant="outline" asChild>
             <Link href={`/students/${s.id}`}>
               <Eye className="h-3.5 w-3.5" />
-              Profile
+              {t.students.viewProfile}
             </Link>
           </Button>
           {canEdit ? (
@@ -417,13 +470,13 @@ export default function StudentsPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Student Management"
-            description="Student directory, multi-batch enrollments, guardian links, and academic profiles."
+            title={t.students.pageTitle}
+            description={t.students.pageDesc}
             actions={
               canEdit ? (
                 <Button onClick={openCreate}>
                   <Plus className="h-4 w-4" />
-                  Add Student
+                  {t.students.addStudent}
                 </Button>
               ) : null
             }
@@ -431,26 +484,26 @@ export default function StudentsPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
-              title="Visible Students"
-              value={stats.total}
+              title={t.students.totalStudents}
+              value={fmtNumber(stats.total)}
               icon={Users}
               tone="indigo"
             />
             <StatCard
-              title="Active"
-              value={stats.active}
+              title={t.students.active}
+              value={fmtNumber(stats.active)}
               icon={CheckCircle2}
               tone="emerald"
             />
             <StatCard
-              title="Multi-Batch Enrolled"
-              value={stats.multiBatch}
+              title={t.students.multiBatchEnrolled}
+              value={fmtNumber(stats.multiBatch)}
               icon={Layers}
               tone="amber"
             />
             <StatCard
-              title="Graduated"
-              value={stats.graduated}
+              title={t.students.inactiveGraduated}
+              value={fmtNumber(stats.inactiveOrGrad)}
               icon={GraduationCap}
               tone="slate"
             />
@@ -464,7 +517,9 @@ export default function StudentsPage() {
               columns={columns}
               keyExtractor={(s) => s.id}
               isLoading={loading}
-              searchPlaceholder="Search name, ID, phone, or guardian..."
+              searchPlaceholder={t.students.searchPlaceholder}
+              emptyTitle={t.students.emptyTitle}
+              emptyDescription={t.students.emptyDesc}
               searchFilter={(s, q) =>
                 s.fullName.toLowerCase().includes(q) ||
                 s.studentCode.toLowerCase().includes(q) ||
@@ -479,7 +534,7 @@ export default function StudentsPage() {
                       onChange={(e) => setCourseFilter(e.target.value)}
                       className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                     >
-                      <option value="ALL">All Courses</option>
+                      <option value="ALL">{t.common.allCourses}</option>
                       {courses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -492,7 +547,7 @@ export default function StudentsPage() {
                     onChange={(e) => setBatchFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                   >
-                    <option value="ALL">All Batches</option>
+                    <option value="ALL">{t.common.allBatches}</option>
                     {batches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -504,11 +559,11 @@ export default function StudentsPage() {
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
                   >
-                    <option value="ALL">All Statuses</option>
-                    <option value="ACTIVE">Active</option>
-                    <option value="INACTIVE">Inactive</option>
-                    <option value="GRADUATED">Graduated</option>
-                    <option value="DROPPED">Dropped</option>
+                    <option value="ALL">{t.common.allStatuses}</option>
+                    <option value="ACTIVE">{statusLabel("ACTIVE")}</option>
+                    <option value="INACTIVE">{statusLabel("INACTIVE")}</option>
+                    <option value="GRADUATED">{statusLabel("GRADUATED")}</option>
+                    <option value="DROPPED">{statusLabel("DROPPED")}</option>
                   </select>
                 </div>
               }
@@ -520,21 +575,26 @@ export default function StudentsPage() {
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {editing ? `Edit ${editing.fullName}` : "Register New Student"}
+                {editing
+                  ? `${t.students.editModalTitle}: ${editing.fullName}`
+                  : t.students.createModalTitle}
               </DialogTitle>
               <DialogDescription>
                 {editing
-                  ? `Student ID: ${editing.studentCode}`
-                  : "Student ID (BFCC-YYYY-XXXX) will be generated automatically."}
+                  ? t.dashboard.studentIdLabel(editing.studentCode)
+                  : t.students.modalDesc}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Full Name *
+                    {t.students.fullName}
                   </label>
-                  <Input {...form.register("fullName")} />
+                  <Input
+                    placeholder={t.students.fullNamePlaceholder}
+                    {...form.register("fullName")}
+                  />
                   {form.formState.errors.fullName ? (
                     <p className="text-xs text-rose-600">
                       {form.formState.errors.fullName.message}
@@ -543,7 +603,7 @@ export default function StudentsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Phone Number *
+                    {t.students.phone}
                   </label>
                   <Input {...form.register("phone")} />
                   {form.formState.errors.phone ? (
@@ -557,27 +617,27 @@ export default function StudentsPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Email
+                    {t.students.email}
                   </label>
                   <Input type="email" {...form.register("email")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Gender
+                    {t.students.gender}
                   </label>
                   <select
                     {...form.register("gender")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="">Select</option>
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                    <option value="OTHER">Other</option>
+                    <option value="">{t.students.selectGender}</option>
+                    <option value="MALE">{genderLabel("MALE")}</option>
+                    <option value="FEMALE">{genderLabel("FEMALE")}</option>
+                    <option value="OTHER">{genderLabel("OTHER")}</option>
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Admission Date *
+                    {t.students.admissionDate}
                   </label>
                   <Input type="date" {...form.register("admissionDate")} />
                 </div>
@@ -586,19 +646,19 @@ export default function StudentsPage() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Name *
+                    {t.students.guardianName}
                   </label>
                   <Input {...form.register("guardianName")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Guardian Phone *
+                    {t.students.guardianPhone}
                   </label>
                   <Input {...form.register("guardianPhone")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Relation *
+                    {t.students.guardianRelation}
                   </label>
                   <Input {...form.register("guardianRelation")} />
                 </div>
@@ -607,13 +667,13 @@ export default function StudentsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Primary Course *
+                    {t.students.primaryCourse}
                   </label>
                   <select
                     {...form.register("primaryCourseId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="">Select course...</option>
+                    <option value="">{t.students.selectCourse}</option>
                     {courses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.code})
@@ -623,16 +683,16 @@ export default function StudentsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Status
+                    {t.common.status}
                   </label>
                   <select
                     {...form.register("status")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   >
-                    <option value="ACTIVE">Active</option>
-                    <option value="INACTIVE">Inactive</option>
-                    <option value="GRADUATED">Graduated</option>
-                    <option value="DROPPED">Dropped</option>
+                    <option value="ACTIVE">{statusLabel("ACTIVE")}</option>
+                    <option value="INACTIVE">{statusLabel("INACTIVE")}</option>
+                    <option value="GRADUATED">{statusLabel("GRADUATED")}</option>
+                    <option value="DROPPED">{statusLabel("DROPPED")}</option>
                   </select>
                 </div>
               </div>
@@ -640,16 +700,13 @@ export default function StudentsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Address
+                    {t.students.address}
                   </label>
-                  <Input
-                    {...form.register("address")}
-                    placeholder="Street, Area, City"
-                  />
+                  <Input {...form.register("address")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Photo URL (Optional)
+                    {t.students.photoUrl}
                   </label>
                   <Input
                     {...form.register("avatarUrl")}
@@ -667,38 +724,45 @@ export default function StudentsPage() {
                 <>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-700">
-                      Initial Batch Enrollment (Multi-Batch Supported)
+                      {t.students.assignBatches}
                     </label>
-                    <div className="grid gap-2 sm:grid-cols-2 rounded-lg border border-slate-200 p-3 max-h-36 overflow-y-auto">
-                      {batches.map((b) => (
-                        <label
-                          key={b.id}
-                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedBatchIds.includes(b.id)}
-                            onChange={() => toggleBatch(b.id)}
-                            className="h-3.5 w-3.5 rounded border-slate-300"
-                          />
-                          <span className="truncate">
-                            {b.name} ({b._count.studentBatches}/{b.maxCapacity})
-                          </span>
-                        </label>
-                      ))}
-                    </div>
+                    {batches.length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        {t.students.noActiveBatches}
+                      </p>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-2 rounded-lg border border-slate-200 p-3 max-h-36 overflow-y-auto">
+                        {batches.map((b) => (
+                          <label
+                            key={b.id}
+                            className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedBatchIds.includes(b.id)}
+                              onChange={() => toggleBatch(b.id)}
+                              className="h-3.5 w-3.5 rounded border-slate-300"
+                            />
+                            <span className="truncate">
+                              {b.name} ({fmtNumber(b._count.studentBatches)}/
+                              {fmtNumber(b.maxCapacity)})
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {guardianOptions.length > 0 ? (
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-700">
-                        Link Existing Guardian Portal Account (Optional)
+                        {t.students.linkGuardianLabel}
                       </label>
                       <select
                         {...form.register("guardianUserId")}
                         className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                       >
-                        <option value="">None</option>
+                        <option value="">{t.students.noPortalLink}</option>
                         {guardianOptions.map((g) => (
                           <option key={g.id} value={g.id}>
                             {g.name} ({g.email})
@@ -716,14 +780,14 @@ export default function StudentsPage() {
                   variant="outline"
                   onClick={() => setFormOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editing
-                      ? "Save Changes"
-                      : "Register Student"}
+                      ? t.common.saveChanges
+                      : t.students.registerStudent}
                 </Button>
               </DialogFooter>
             </form>
@@ -735,9 +799,12 @@ export default function StudentsPage() {
           onOpenChange={(open) => {
             if (!open) setArchiveTarget(null);
           }}
-          title="Archive Student?"
-          description={`Archiving ${archiveTarget?.fullName} (${archiveTarget?.studentCode}) removes them from active rosters while preserving fee receipts and attendance history.`}
-          confirmLabel="Archive"
+          title={t.students.archiveTitle}
+          description={t.students.archiveDesc(
+            archiveTarget?.fullName ?? "",
+            archiveTarget?.studentCode ?? ""
+          )}
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchive}

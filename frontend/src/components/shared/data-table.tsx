@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { EmptyState, TableSkeleton } from "./state-views";
+import { useLanguage } from "@/providers/language-provider";
 
 export interface DataTableColumn<T> {
   key: string;
@@ -40,13 +41,14 @@ export function DataTable<T>({
   columns,
   keyExtractor,
   isLoading = false,
-  searchPlaceholder = "Search...",
+  searchPlaceholder,
   searchFilter,
   toolbarExtra,
-  emptyTitle = "No records found",
-  emptyDescription = "Try adjusting your search or filter criteria.",
+  emptyTitle,
+  emptyDescription,
   pageSize = 10,
 }: DataTableProps<T>) {
+  const { t, fmtNumber } = useLanguage();
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
 
@@ -80,7 +82,7 @@ export function DataTable<T>({
                   setQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder={searchPlaceholder}
+                placeholder={searchPlaceholder ?? t.common.searchPlaceholder}
                 className="pl-9"
               />
             </div>
@@ -97,7 +99,10 @@ export function DataTable<T>({
         <TableSkeleton />
       ) : filteredData.length === 0 ? (
         <div className="p-4">
-          <EmptyState title={emptyTitle} description={emptyDescription} />
+          <EmptyState
+            title={emptyTitle ?? t.common.noRecordsFound}
+            description={emptyDescription ?? t.common.noRecordsDescription}
+          />
         </div>
       ) : (
         <>
@@ -125,10 +130,11 @@ export function DataTable<T>({
           </Table>
           <div className="flex flex-col gap-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
             <span>
-              Showing <strong className="text-slate-700">{rangeStart}</strong>–
-              <strong className="text-slate-700">{rangeEnd}</strong> of{" "}
-              <strong className="text-slate-700">{filteredData.length}</strong>{" "}
-              record{filteredData.length === 1 ? "" : "s"}
+              {t.common.showingRange(
+                fmtNumber(rangeStart),
+                fmtNumber(rangeEnd),
+                fmtNumber(filteredData.length)
+              )}
             </span>
             {totalPages > 1 ? (
               <div className="flex items-center gap-2">
@@ -140,10 +146,10 @@ export function DataTable<T>({
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  Previous
+                  {t.common.previous}
                 </Button>
                 <span className="font-medium text-slate-700">
-                  Page {currentPage} of {totalPages}
+                  {t.common.pageOf(fmtNumber(currentPage), fmtNumber(totalPages))}
                 </span>
                 <Button
                   type="button"
@@ -152,7 +158,7 @@ export function DataTable<T>({
                   disabled={currentPage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 >
-                  Next
+                  {t.common.next}
                   <ChevronRight className="h-3.5 w-3.5" />
                 </Button>
               </div>

@@ -29,14 +29,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatCurrency } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type { CourseDetail } from "@/types/phase4";
 
 export default function CourseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { token } = useAuth();
+  const { t, fmtCurrency, fmtNumber, apiErrorMessage } = useLanguage();
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,13 +50,11 @@ export default function CourseDetailPage() {
       const res = await apiFetch<CourseDetail>(`/courses/${id}`, { token });
       setCourse(res.data);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.message : "Failed to load course"
-      );
+      setError(apiErrorMessage(err, t.courses.loadDetailFailed));
     } finally {
       setLoading(false);
     }
-  }, [token, id]);
+  }, [token, id, apiErrorMessage, t.courses.loadDetailFailed]);
 
   useEffect(() => {
     void loadCourse();
@@ -72,12 +71,12 @@ export default function CourseDetailPage() {
           <div className="space-y-6">
             <PageHeader
               title={course.name}
-              description={`${course.code} • ${course.category} • ${course.durationMonths} months`}
+              description={`${course.code} • ${course.category} • ${t.courses.durationMonths(fmtNumber(course.durationMonths))}`}
               actions={
                 <Button variant="outline" asChild>
                   <Link href="/courses">
                     <ArrowLeft className="h-4 w-4" />
-                    All Courses
+                    {t.courses.allCourses}
                   </Link>
                 </Button>
               }
@@ -86,23 +85,27 @@ export default function CourseDetailPage() {
             <div className="grid gap-4 md:grid-cols-3">
               <Card>
                 <CardHeader>
-                  <CardTitle>Fee Structure</CardTitle>
+                  <CardTitle>{t.courses.feeStructure}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Monthly Tuition</span>
+                    <span className="text-slate-500">
+                      {t.courses.monthlyTuition}
+                    </span>
                     <span className="font-semibold">
-                      {formatCurrency(course.monthlyFee)}
+                      {fmtCurrency(course.monthlyFee)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Admission Fee</span>
+                    <span className="text-slate-500">
+                      {t.courses.admissionFee}
+                    </span>
                     <span className="font-semibold">
-                      {formatCurrency(course.admissionFee)}
+                      {fmtCurrency(course.admissionFee)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Status</span>
+                    <span className="text-slate-500">{t.common.status}</span>
                     <StatusBadge
                       status={course.isActive ? "ACTIVE" : "INACTIVE"}
                     />
@@ -112,10 +115,10 @@ export default function CourseDetailPage() {
 
               <Card className="md:col-span-2">
                 <CardHeader>
-                  <CardTitle>Course Overview</CardTitle>
+                  <CardTitle>{t.courses.courseOverview}</CardTitle>
                 </CardHeader>
                 <CardContent className="text-sm text-slate-600">
-                  {course.description || "No description provided."}
+                  {course.description || t.courses.noDescription}
                 </CardContent>
               </Card>
             </div>
@@ -123,26 +126,30 @@ export default function CourseDetailPage() {
             <div className="grid gap-6 lg:grid-cols-2">
               <Card className="overflow-hidden">
                 <CardHeader>
-                  <CardTitle>Associated Batches ({course.batches.length})</CardTitle>
+                  <CardTitle>
+                    {t.courses.associatedBatches(
+                      fmtNumber(course.batches.length)
+                    )}
+                  </CardTitle>
                   <CardDescription>
-                    Cohorts currently running under this course
+                    {t.courses.associatedBatchesDesc}
                   </CardDescription>
                 </CardHeader>
                 {course.batches.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No batches linked"
-                      description="Create a batch under this course to begin enrolling students."
+                      title={t.courses.noBatchesLinked}
+                      description={t.courses.noBatchesLinkedDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Batch</TableHead>
-                        <TableHead>Teacher</TableHead>
-                        <TableHead>Enrolled</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>{t.courses.colBatch}</TableHead>
+                        <TableHead>{t.courses.colTeacher}</TableHead>
+                        <TableHead>{t.courses.colEnrolled}</TableHead>
+                        <TableHead>{t.common.status}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -159,9 +166,12 @@ export default function CourseDetailPage() {
                               {b.scheduleDays} ({b.startTime}–{b.endTime})
                             </p>
                           </TableCell>
-                          <TableCell>{b.teacher?.fullName || "—"}</TableCell>
                           <TableCell>
-                            {b._count.studentBatches}/{b.maxCapacity}
+                            {b.teacher?.fullName || t.courses.unassigned}
+                          </TableCell>
+                          <TableCell>
+                            {fmtNumber(b._count.studentBatches)}/
+                            {fmtNumber(b.maxCapacity)}
                           </TableCell>
                           <TableCell>
                             <StatusBadge status={b.status} />
@@ -176,23 +186,28 @@ export default function CourseDetailPage() {
               <Card className="overflow-hidden">
                 <CardHeader>
                   <CardTitle>
-                    Enrolled Students Preview ({course.primaryStudents.length})
+                    {t.courses.associatedStudents(
+                      fmtNumber(course.primaryStudents.length)
+                    )}
                   </CardTitle>
+                  <CardDescription>
+                    {t.courses.associatedStudentsDesc}
+                  </CardDescription>
                 </CardHeader>
                 {course.primaryStudents.length === 0 ? (
                   <CardContent>
                     <EmptyState
-                      title="No students yet"
-                      description="Students registered with this primary course will appear here."
+                      title={t.courses.noStudentsTitle}
+                      description={t.courses.noStudentsDesc}
                     />
                   </CardContent>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Student</TableHead>
-                        <TableHead>Phone</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>{t.courses.colStudent}</TableHead>
+                        <TableHead>{t.common.phone}</TableHead>
+                        <TableHead>{t.common.status}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>

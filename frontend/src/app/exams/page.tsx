@@ -59,9 +59,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch, ApiClientError } from "@/lib/api";
+import type { TranslationDictionary } from "@/i18n/types";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { formatDate } from "@/lib/formatters";
+import { useLanguage } from "@/providers/language-provider";
 import type {
   BatchItem,
   CourseItem,
@@ -71,33 +72,67 @@ import type {
   StudentExamResultItem,
 } from "@/types/phase4";
 
-const examFormSchema = z
-  .object({
-    title: z.string().trim().min(3, "Title is required").max(160),
-    examType: z.enum(["WEEKLY", "MONTHLY", "MODEL_TEST", "FINAL"]),
-    subject: z.string().trim().min(2, "Subject is required").max(100),
-    courseId: z.string().min(1, "Select course"),
-    batchId: z.string().min(1, "Select batch"),
-    examDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
-    durationMinutes: z.coerce.number().int().min(10).max(600),
-    totalMarks: z.coerce.number().positive("Must be > 0").max(1000),
-    passMarks: z.coerce.number().min(0).max(1000),
-    description: z.string().trim().max(500).optional(),
-  })
-  .refine((v) => v.passMarks <= v.totalMarks, {
-    message: "Pass marks cannot exceed total marks",
-    path: ["passMarks"],
-  });
+function buildExamSchema(t: TranslationDictionary) {
+  return z
+    .object({
+      title: z
+        .string()
+        .trim()
+        .min(3, t.common.validation.minChars(3))
+        .max(160),
+      examType: z.enum(["WEEKLY", "MONTHLY", "MODEL_TEST", "FINAL"]),
+      subject: z
+        .string()
+        .trim()
+        .min(2, t.common.validation.minChars(2))
+        .max(100),
+      courseId: z.string().min(1, t.common.validation.selectCourse),
+      batchId: z.string().min(1, t.common.validation.selectBatch),
+      examDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, t.common.validation.invalidDate),
+      durationMinutes: z.coerce.number().int().min(10).max(600),
+      totalMarks: z.coerce
+        .number()
+        .positive(t.common.validation.positiveAmount)
+        .max(1000),
+      passMarks: z.coerce.number().min(0).max(1000),
+      description: z.string().trim().max(500).optional(),
+    })
+    .refine((v) => v.passMarks <= v.totalMarks, {
+      message: t.common.validation.passCannotExceedTotal,
+      path: ["passMarks"],
+    });
+}
 
-type ExamFormValues = z.infer<typeof examFormSchema>;
+type ExamFormValues = z.infer<ReturnType<typeof buildExamSchema>>;
+
+const EXAM_TYPES = ["WEEKLY", "MONTHLY", "MODEL_TEST", "FINAL"] as const;
+const EXAM_STATUSES = [
+  "SCHEDULED",
+  "ONGOING",
+  "COMPLETED",
+  "PUBLISHED",
+] as const;
 
 export default function ExamsPage() {
   const { user, token } = useAuth();
+  const {
+    t,
+    fmtNumber,
+    fmtPercent,
+    fmtDate,
+    statusLabel,
+    examTypeLabel,
+    apiErrorMessage,
+  } = useLanguage();
   const isStaff =
     user?.role === "CENTER_OWNER" || user?.role === "ADMIN_STAFF";
   const canManageMarks = isStaff || user?.role === "TEACHER";
   const isPortalViewer =
     user?.role === "STUDENT" || user?.role === "GUARDIAN";
+
+  const examFormSchema = useMemo(() => buildExamSchema(t), [t]);
 
   const [staffTab, setStaffTab] = useState<"exams" | "marks" | "merit">(
     "exams"
@@ -207,11 +242,7 @@ export default function ExamsPage() {
         return (isPortalViewer ? firstPub : eRes.data[0])?.id ?? "";
       });
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load examinations"
-      );
+      setError(apiErrorMessage(err, t.exams.loadFailed));
     } finally {
       setLoading(false);
     }
@@ -224,6 +255,8 @@ export default function ExamsPage() {
     isStaff,
     canManageMarks,
     isPortalViewer,
+    apiErrorMessage,
+    t.exams.loadFailed,
   ]);
 
   useEffect(() => {
@@ -249,15 +282,17 @@ export default function ExamsPage() {
       }
       setMarksDraft(next);
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load marks sheet"
-      );
+      toast.error(apiErrorMessage(err, t.exams.loadSheetFailed));
     } finally {
       setSheetLoading(false);
     }
-  }, [token, canManageMarks, selectedExamId]);
+  }, [
+    token,
+    canManageMarks,
+    selectedExamId,
+    apiErrorMessage,
+    t.exams.loadSheetFailed,
+  ]);
 
   const loadMeritList = useCallback(async () => {
     if (!token || !selectedExamId) return;
@@ -347,7 +382,7 @@ export default function ExamsPage() {
           token,
           body: JSON.stringify(payload),
         });
-        toast.success("Examination updated");
+        toast.success(t.exams.updatedToast);
       } else {
         const res = await apiFetch<ExamItem>("/exams", {
           method: "POST",
@@ -355,16 +390,12 @@ export default function ExamsPage() {
           body: JSON.stringify(payload),
         });
         setSelectedExamId(res.data.id);
-        toast.success("Examination scheduled");
+        toast.success(t.exams.scheduledToast);
       }
       setExamModalOpen(false);
       await loadExamsAndMeta();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to save examination"
-      );
+      toast.error(apiErrorMessage(err, t.exams.saveExamFailed));
     }
   }
 
@@ -386,7 +417,10 @@ export default function ExamsPage() {
         num > marksSheet.exam.totalMarks
       ) {
         toast.error(
-          `Invalid marks for ${row.fullName}: must be 0–${marksSheet.exam.totalMarks}`
+          t.exams.invalidMarkRange(
+            row.fullName,
+            fmtNumber(marksSheet.exam.totalMarks)
+          )
         );
         return;
       }
@@ -398,7 +432,7 @@ export default function ExamsPage() {
     }
 
     if (records.length === 0) {
-      toast.error("Enter marks for at least one student before saving");
+      toast.error(t.exams.enterMarksFirst);
       return;
     }
 
@@ -409,12 +443,10 @@ export default function ExamsPage() {
         token,
         body: JSON.stringify({ records }),
       });
-      toast.success(`Saved marks for ${records.length} student(s)`);
+      toast.success(t.exams.marksSavedToast(fmtNumber(records.length)));
       await Promise.all([loadMarksSheet(), loadExamsAndMeta()]);
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to save marks"
-      );
+      toast.error(apiErrorMessage(err, t.exams.marksSaveFailed));
     } finally {
       setSavingMarks(false);
     }
@@ -430,8 +462,8 @@ export default function ExamsPage() {
       });
       toast.success(
         publish
-          ? `Published results for ${exam.title}`
-          : `Unpublished ${exam.title} for editing`
+          ? t.exams.publishedToast(exam.title)
+          : t.exams.unpublishedToast(exam.title)
       );
       await loadExamsAndMeta();
       if (canManageMarks && staffTab === "marks") {
@@ -443,9 +475,7 @@ export default function ExamsPage() {
         await loadMeritList();
       }
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to update status"
-      );
+      toast.error(apiErrorMessage(err, t.exams.statusUpdateFailed));
     }
   }
 
@@ -457,11 +487,13 @@ export default function ExamsPage() {
       num < 0 ||
       num > marksSheet.exam.totalMarks
     ) {
-      toast.error(`Marks must be 0–${marksSheet.exam.totalMarks}`);
+      toast.error(
+        t.exams.correctionInvalidMarks(fmtNumber(marksSheet.exam.totalMarks))
+      );
       return;
     }
     if (corrReason.trim().length < 5) {
-      toast.error("Enter a clear correction reason (min 5 characters)");
+      toast.error(t.exams.correctionNeedReason);
       return;
     }
     setCorrecting(true);
@@ -478,15 +510,11 @@ export default function ExamsPage() {
           }),
         }
       );
-      toast.success(`Corrected result for ${correctRow.fullName}`);
+      toast.success(t.exams.correctedToast(correctRow.fullName));
       setCorrectRow(null);
       await Promise.all([loadMarksSheet(), loadMeritList()]);
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError
-          ? err.message
-          : "Controlled correction failed"
-      );
+      toast.error(apiErrorMessage(err, t.exams.correctionFailed));
     } finally {
       setCorrecting(false);
     }
@@ -503,16 +531,14 @@ export default function ExamsPage() {
       const archivedId = archiveTarget.id;
       examsRef.current = examsRef.current.filter((e) => e.id !== archivedId);
       setExams(examsRef.current);
-      toast.success("Examination archived");
+      toast.success(t.exams.archivedToast);
       if (selectedExamId === archivedId) setSelectedExamId("");
       if (marksSheet?.exam.id === archivedId) setMarksSheet(null);
       if (meritData?.exam.id === archivedId) setMeritData(null);
       setArchiveTarget(null);
       await loadExamsAndMeta();
     } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Failed to archive exam"
-      );
+      toast.error(apiErrorMessage(err, t.exams.archiveFailed));
     } finally {
       setArchiving(false);
     }
@@ -551,20 +577,20 @@ export default function ExamsPage() {
   const examColumns: DataTableColumn<ExamItem>[] = [
     {
       key: "exam",
-      header: "Examination",
+      header: t.exams.colExam,
       render: (e) => (
         <div>
           <p className="font-medium text-slate-900">{e.title}</p>
           <p className="text-xs text-slate-500">
-            {e.subject} • {e.examType.replace("_", " ")} •{" "}
-            {e.durationMinutes ?? 60} min
+            {e.subject} • {examTypeLabel(e.examType)} •{" "}
+            {fmtNumber(e.durationMinutes ?? 60)} {t.exams.minUnit}
           </p>
         </div>
       ),
     },
     {
       key: "batch",
-      header: "Course & Batch",
+      header: t.exams.colCourseBatch,
       render: (e) => (
         <div className="text-xs">
           <p className="font-medium text-slate-800">{e.batch.name}</p>
@@ -574,33 +600,37 @@ export default function ExamsPage() {
     },
     {
       key: "marks",
-      header: "Date & Marks",
+      header: t.exams.colDateMarks,
       render: (e) => (
         <div className="text-xs">
-          <p className="font-medium text-slate-800">
-            {formatDate(e.examDate)}
-          </p>
+          <p className="font-medium text-slate-800">{fmtDate(e.examDate)}</p>
           <p className="text-slate-500">
-            Total {e.totalMarks} • Pass {e.passMarks}
+            {t.exams.totalPassMarksLine(
+              fmtNumber(e.totalMarks),
+              fmtNumber(e.passMarks)
+            )}
           </p>
         </div>
       ),
     },
     {
       key: "status",
-      header: "Status & Entries",
+      header: t.exams.colStatusEntries,
       render: (e) => (
         <div className="space-y-1">
           <StatusBadge status={e.status} />
           <p className="text-[11px] text-slate-500">
-            {e._count.examResults}/{e.batch._count.studentBatches} graded
+            {t.exams.gradedCount(
+              fmtNumber(e._count.examResults),
+              fmtNumber(e.batch._count.studentBatches)
+            )}
           </p>
         </div>
       ),
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t.common.actions,
       className: "text-right",
       render: (e) => (
         <div className="flex flex-wrap justify-end gap-1">
@@ -613,7 +643,7 @@ export default function ExamsPage() {
             }}
           >
             <ClipboardEdit className="h-3.5 w-3.5" />
-            Marks
+            {t.exams.marksBtn}
           </Button>
           <Button
             size="sm"
@@ -622,7 +652,7 @@ export default function ExamsPage() {
               setSelectedExamId(e.id);
               setStaffTab("merit");
             }}
-            title="View Merit List"
+            title={t.exams.viewMeritTooltip}
           >
             <Trophy className="h-3.5 w-3.5 text-amber-600" />
           </Button>
@@ -631,7 +661,7 @@ export default function ExamsPage() {
               size="sm"
               variant="ghost"
               onClick={() => void handlePublishToggle(e, true)}
-              title="Publish Results"
+              title={t.exams.publishResultsTooltip}
             >
               <Send className="h-3.5 w-3.5 text-emerald-600" />
             </Button>
@@ -641,7 +671,7 @@ export default function ExamsPage() {
               size="sm"
               variant="ghost"
               onClick={() => void handlePublishToggle(e, false)}
-              title="Unpublish Results"
+              title={t.exams.unpublishResultsTooltip}
             >
               <Undo2 className="h-3.5 w-3.5 text-amber-600" />
             </Button>
@@ -651,7 +681,7 @@ export default function ExamsPage() {
               size="sm"
               variant="ghost"
               onClick={() => openEditExam(e)}
-              title="Edit exam"
+              title={t.common.edit}
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
@@ -662,7 +692,7 @@ export default function ExamsPage() {
               variant="ghost"
               className="text-rose-600 hover:text-rose-700"
               onClick={() => setArchiveTarget(e)}
-              title="Archive exam"
+              title={t.common.archive}
             >
               <Archive className="h-3.5 w-3.5" />
             </Button>
@@ -685,18 +715,14 @@ export default function ExamsPage() {
       <AppShell>
         <div className="space-y-6">
           <PageHeader
-            title="Examinations & Results"
-            description={
-              canManageMarks
-                ? "Schedule exams, record batch marks with automatic grade calculation, publish results, and view merit rankings."
-                : "View your published examination results, grades, and batch merit lists."
-            }
+            title={t.exams.pageTitle}
+            description={canManageMarks ? t.exams.staffDesc : t.exams.portalDesc}
             actions={
               canManageMarks ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button onClick={openCreateExam}>
                     <Plus className="h-4 w-4" />
-                    Schedule Exam
+                    {t.exams.scheduleExam}
                   </Button>
                 </div>
               ) : null
@@ -714,29 +740,29 @@ export default function ExamsPage() {
             <>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <StatCard
-                  title="Total Examinations"
-                  value={stats.total}
+                  title={t.exams.totalExams}
+                  value={fmtNumber(stats.total)}
                   icon={ClipboardList}
                   tone="indigo"
                 />
                 <StatCard
-                  title="Published Results"
-                  value={stats.published}
-                  subtitle="Visible to students & guardians"
+                  title={t.exams.publishedResultsCard}
+                  value={fmtNumber(stats.published)}
+                  subtitle={t.exams.publishedVisibleSubtitle}
                   icon={CheckCircle2}
                   tone="emerald"
                 />
                 <StatCard
-                  title="Completed (Draft)"
-                  value={stats.completed}
-                  subtitle="Ready for publishing"
+                  title={t.exams.completedDraft}
+                  value={fmtNumber(stats.completed)}
+                  subtitle={t.exams.readyForPublishing}
                   icon={Award}
                   tone="amber"
                 />
                 <StatCard
-                  title="Scheduled"
-                  value={stats.scheduled}
-                  subtitle="Upcoming assessments"
+                  title={t.exams.scheduledCard}
+                  value={fmtNumber(stats.scheduled)}
+                  subtitle={t.exams.upcomingAssessments}
                   icon={Trophy}
                   tone="indigo"
                 />
@@ -752,7 +778,7 @@ export default function ExamsPage() {
                       : "text-slate-600 hover:bg-slate-50"
                   }`}
                 >
-                  Examinations
+                  {t.exams.tabExaminations}
                 </button>
                 <button
                   type="button"
@@ -763,7 +789,7 @@ export default function ExamsPage() {
                       : "text-slate-600 hover:bg-slate-50"
                   }`}
                 >
-                  Marks Entry
+                  {t.exams.tabMarksEntry}
                 </button>
                 <button
                   type="button"
@@ -774,7 +800,7 @@ export default function ExamsPage() {
                       : "text-slate-600 hover:bg-slate-50"
                   }`}
                 >
-                  Merit List & Results
+                  {t.exams.tabMeritList}
                 </button>
               </div>
 
@@ -784,7 +810,7 @@ export default function ExamsPage() {
                   columns={examColumns}
                   keyExtractor={(e) => e.id}
                   isLoading={loading}
-                  searchPlaceholder="Search exam title or subject..."
+                  searchPlaceholder={t.exams.searchExamsPlaceholder}
                   searchFilter={(e, q) =>
                     e.title.toLowerCase().includes(q) ||
                     e.subject.toLowerCase().includes(q) ||
@@ -798,7 +824,7 @@ export default function ExamsPage() {
                           onChange={(e) => setCourseFilter(e.target.value)}
                           className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         >
-                          <option value="ALL">All Courses</option>
+                          <option value="ALL">{t.common.allCourses}</option>
                           {courses.map((c) => (
                             <option key={c.id} value={c.id}>
                               {c.name}
@@ -811,16 +837,17 @@ export default function ExamsPage() {
                         onChange={(e) => setStatusFilter(e.target.value)}
                         className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                       >
-                        <option value="ALL">All Statuses</option>
-                        <option value="SCHEDULED">Scheduled</option>
-                        <option value="ONGOING">Ongoing</option>
-                        <option value="COMPLETED">Completed</option>
-                        <option value="PUBLISHED">Published</option>
+                        <option value="ALL">{t.common.allStatuses}</option>
+                        {EXAM_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {statusLabel(s)}
+                          </option>
+                        ))}
                       </select>
                     </>
                   }
-                  emptyTitle="No examinations found"
-                  emptyDescription="Schedule an examination for an active batch to begin marks entry."
+                  emptyTitle={t.exams.emptyExamsTitle}
+                  emptyDescription={t.exams.emptyExamsDesc}
                 />
               ) : null}
 
@@ -828,11 +855,16 @@ export default function ExamsPage() {
                 <Card className="overflow-hidden">
                   <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <CardTitle>Examination Marks Sheet</CardTitle>
+                      <CardTitle>{t.exams.marksSheetTitle}</CardTitle>
                       <CardDescription>
                         {marksSheet
-                          ? `${marksSheet.exam.title} (${marksSheet.exam.batch.name}) • Total: ${marksSheet.exam.totalMarks} • Pass: ${marksSheet.exam.passMarks}`
-                          : "Select an examination to enter marks."}
+                          ? t.exams.marksSheetMeta(
+                              marksSheet.exam.title,
+                              marksSheet.exam.batch.name,
+                              fmtNumber(marksSheet.exam.totalMarks),
+                              fmtNumber(marksSheet.exam.passMarks)
+                            )
+                          : t.exams.selectExamPrompt}
                       </CardDescription>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -843,7 +875,7 @@ export default function ExamsPage() {
                       >
                         {exams.map((e) => (
                           <option key={e.id} value={e.id}>
-                            {e.title} ({e.status})
+                            {e.title} ({statusLabel(e.status)})
                           </option>
                         ))}
                       </select>
@@ -853,7 +885,9 @@ export default function ExamsPage() {
                           onClick={() => void handleSaveMarks()}
                         >
                           <Save className="h-4 w-4" />
-                          {savingMarks ? "Saving..." : "Save Marks"}
+                          {savingMarks
+                            ? t.exams.savingMarks
+                            : t.exams.saveMarks}
                         </Button>
                       ) : null}
                       {isStaff &&
@@ -869,7 +903,7 @@ export default function ExamsPage() {
                           }}
                         >
                           <Send className="h-4 w-4 text-emerald-600" />
-                          Publish
+                          {t.exams.publish}
                         </Button>
                       ) : null}
                     </div>
@@ -879,11 +913,9 @@ export default function ExamsPage() {
                     <div className="mx-6 mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
                       <span className="flex items-center gap-2">
                         <Lock className="h-4 w-4 shrink-0" />
-                        Results are <strong>PUBLISHED</strong> and locked against
-                        bulk edits.{" "}
                         {isStaff
-                          ? "Use Controlled Correction on individual rows or Unpublish to revise."
-                          : "Only administrators can unpublish or record audited corrections."}
+                          ? t.exams.publishedLockedNoticeStaff
+                          : t.exams.publishedLockedNoticeTeacher}
                       </span>
                     </div>
                   ) : null}
@@ -893,25 +925,27 @@ export default function ExamsPage() {
                   ) : !marksSheet || marksSheet.rows.length === 0 ? (
                     <CardContent>
                       <EmptyState
-                        title="No eligible students found"
-                        description="Enroll active students in this batch before recording marks."
+                        title={t.exams.noEligibleTitle}
+                        description={t.exams.noEligibleDesc}
                       />
                     </CardContent>
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>Student</TableHead>
+                          <TableHead>{t.exams.colStudent}</TableHead>
                           <TableHead>
-                            Marks (/{marksSheet.exam.totalMarks})
+                            {t.exams.colMarksOutOf(
+                              fmtNumber(marksSheet.exam.totalMarks)
+                            )}
                           </TableHead>
-                          <TableHead>%</TableHead>
-                          <TableHead>Grade</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead>Remarks</TableHead>
+                          <TableHead>{t.exams.colPercent}</TableHead>
+                          <TableHead>{t.exams.colGrade}</TableHead>
+                          <TableHead>{t.common.status}</TableHead>
+                          <TableHead>{t.exams.colRemarks}</TableHead>
                           {isStaff && marksSheet.exam.status === "PUBLISHED" ? (
                             <TableHead className="text-right">
-                              Correction
+                              {t.exams.colCorrection}
                             </TableHead>
                           ) : null}
                         </TableRow>
@@ -968,7 +1002,7 @@ export default function ExamsPage() {
                                 />
                               </TableCell>
                               <TableCell className="text-xs font-medium">
-                                {livePct !== null ? `${livePct}%` : "—"}
+                                {livePct !== null ? fmtPercent(livePct) : "—"}
                               </TableCell>
                               <TableCell>
                                 {r.grade ? (
@@ -980,7 +1014,7 @@ export default function ExamsPage() {
                               <TableCell>
                                 {livePass === null ? (
                                   <span className="text-xs text-slate-400">
-                                    Pending
+                                    {statusLabel("PENDING")}
                                   </span>
                                 ) : (
                                   <Badge
@@ -988,7 +1022,9 @@ export default function ExamsPage() {
                                       livePass ? "success" : "destructive"
                                     }
                                   >
-                                    {livePass ? "Pass" : "Fail"}
+                                    {livePass
+                                      ? statusLabel("PASS")
+                                      : statusLabel("FAIL")}
                                   </Badge>
                                 )}
                               </TableCell>
@@ -1007,7 +1043,7 @@ export default function ExamsPage() {
                                       },
                                     }))
                                   }
-                                  placeholder="Optional remark"
+                                  placeholder={t.exams.remarkPlaceholder}
                                   className="h-8 max-w-[180px] text-xs"
                                 />
                               </TableCell>
@@ -1029,7 +1065,7 @@ export default function ExamsPage() {
                                       }}
                                     >
                                       <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
-                                      Correct
+                                      {t.exams.correctBtn}
                                     </Button>
                                   ) : (
                                     "—"
@@ -1069,7 +1105,7 @@ export default function ExamsPage() {
                         : "text-slate-600 hover:bg-slate-50"
                     }`}
                   >
-                    Published Results ({myResults.length})
+                    {t.exams.tabMyResults(fmtNumber(myResults.length))}
                   </button>
                   <button
                     type="button"
@@ -1080,7 +1116,7 @@ export default function ExamsPage() {
                         : "text-slate-600 hover:bg-slate-50"
                     }`}
                   >
-                    Exam Schedule & Merit Lists
+                    {t.exams.tabPortalMerit}
                   </button>
                 </div>
 
@@ -1091,7 +1127,7 @@ export default function ExamsPage() {
                     onChange={(e) => setStudentFilter(e.target.value)}
                     className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="ALL">All Linked Students</option>
+                    <option value="ALL">{t.common.allLinkedStudents}</option>
                     {user.linkedStudents?.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.fullName} ({s.studentCode})
@@ -1104,9 +1140,9 @@ export default function ExamsPage() {
               {portalTab === "results" ? (
                 <Card className="overflow-hidden">
                   <CardHeader>
-                    <CardTitle>Published Examination Results</CardTitle>
+                    <CardTitle>{t.exams.portalResultsTitle}</CardTitle>
                     <CardDescription>
-                      Official grades, percentages, and batch merit positions.
+                      {t.exams.portalResultsDesc}
                     </CardDescription>
                   </CardHeader>
                   {loading ? (
@@ -1114,24 +1150,24 @@ export default function ExamsPage() {
                   ) : myResults.length === 0 ? (
                     <CardContent>
                       <EmptyState
-                        title="No published results yet"
-                        description="Published examination results will appear here once released by the coaching center."
+                        title={t.exams.noPortalResultsTitle}
+                        description={t.exams.noPortalResultsDesc}
                       />
                     </CardContent>
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>Examination</TableHead>
+                          <TableHead>{t.exams.colExam}</TableHead>
                           {user?.role === "GUARDIAN" ? (
-                            <TableHead>Student</TableHead>
+                            <TableHead>{t.exams.colStudent}</TableHead>
                           ) : null}
-                          <TableHead>Date</TableHead>
-                          <TableHead>Score</TableHead>
-                          <TableHead>Percentage</TableHead>
-                          <TableHead>Grade</TableHead>
-                          <TableHead>Rank</TableHead>
-                          <TableHead>Status</TableHead>
+                          <TableHead>{t.exams.colDate}</TableHead>
+                          <TableHead>{t.exams.colScore}</TableHead>
+                          <TableHead>{t.exams.colPercentage}</TableHead>
+                          <TableHead>{t.exams.colGrade}</TableHead>
+                          <TableHead>{t.exams.colRank}</TableHead>
+                          <TableHead>{t.common.status}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1157,17 +1193,18 @@ export default function ExamsPage() {
                               </TableCell>
                             ) : null}
                             <TableCell className="text-xs">
-                              {formatDate(r.examination.examDate)}
+                              {fmtDate(r.examination.examDate)}
                             </TableCell>
                             <TableCell className="font-semibold text-slate-900">
-                              {r.marksObtained} / {r.examination.totalMarks}
+                              {fmtNumber(r.marksObtained)} /{" "}
+                              {fmtNumber(r.examination.totalMarks)}
                             </TableCell>
-                            <TableCell>{r.percentage}%</TableCell>
+                            <TableCell>{fmtPercent(r.percentage)}</TableCell>
                             <TableCell>
                               <Badge variant="outline">{r.grade}</Badge>
                             </TableCell>
                             <TableCell className="font-semibold text-indigo-700">
-                              {r.rank ? `#${r.rank}` : "—"}
+                              {r.rank ? `#${fmtNumber(r.rank)}` : "—"}
                             </TableCell>
                             <TableCell>
                               <Badge
@@ -1175,7 +1212,9 @@ export default function ExamsPage() {
                                   r.isPassed ? "success" : "destructive"
                                 }
                               >
-                                {r.isPassed ? "Passed" : "Failed"}
+                                {r.isPassed
+                                  ? statusLabel("PASSED")
+                                  : statusLabel("FAILED")}
                               </Badge>
                             </TableCell>
                           </TableRow>
@@ -1203,11 +1242,11 @@ export default function ExamsPage() {
           <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {editingExam ? "Edit Examination" : "Schedule New Examination"}
+                {editingExam
+                  ? t.exams.editModalTitle
+                  : t.exams.createModalTitle}
               </DialogTitle>
-              <DialogDescription>
-                Configure exam metadata, duration, total marks, and pass threshold.
-              </DialogDescription>
+              <DialogDescription>{t.exams.modalDesc}</DialogDescription>
             </DialogHeader>
             <form
               onSubmit={form.handleSubmit(onSubmitExam)}
@@ -1215,7 +1254,7 @@ export default function ExamsPage() {
             >
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Examination Title *
+                  {t.exams.titleLabel}
                 </label>
                 <Input
                   {...form.register("title")}
@@ -1231,21 +1270,22 @@ export default function ExamsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Exam Type *
+                    {t.exams.examTypeLabel}
                   </label>
                   <select
                     {...form.register("examType")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="WEEKLY">Weekly</option>
-                    <option value="MONTHLY">Monthly</option>
-                    <option value="MODEL_TEST">Model Test</option>
-                    <option value="FINAL">Final</option>
+                    {EXAM_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {examTypeLabel(type)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Subject *
+                    {t.exams.subjectLabel}
                   </label>
                   <Input {...form.register("subject")} />
                 </div>
@@ -1254,7 +1294,7 @@ export default function ExamsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Course *
+                    {t.exams.courseLabel}
                   </label>
                   <select
                     {...form.register("courseId")}
@@ -1267,7 +1307,7 @@ export default function ExamsPage() {
                     }}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="">Select course...</option>
+                    <option value="">{t.common.selectOption}</option>
                     {availableCoursesForModal.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.code})
@@ -1277,13 +1317,13 @@ export default function ExamsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Batch *
+                    {t.exams.batchLabel}
                   </label>
                   <select
                     {...form.register("batchId")}
                     className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
                   >
-                    <option value="">Select batch...</option>
+                    <option value="">{t.common.selectOption}</option>
                     {modalBatches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name} ({b.code})
@@ -1296,13 +1336,13 @@ export default function ExamsPage() {
               <div className="grid gap-3 sm:grid-cols-4">
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-xs font-medium text-slate-700">
-                    Exam Date *
+                    {t.exams.examDateLabel}
                   </label>
                   <Input type="date" {...form.register("examDate")} />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Duration (min)
+                    {t.exams.durationLabel}
                   </label>
                   <Input
                     type="number"
@@ -1311,7 +1351,7 @@ export default function ExamsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Total Marks *
+                    {t.exams.totalMarksLabel}
                   </label>
                   <Input type="number" {...form.register("totalMarks")} />
                 </div>
@@ -1320,7 +1360,7 @@ export default function ExamsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Passing Marks *
+                    {t.exams.passMarksLabel}
                   </label>
                   <Input type="number" {...form.register("passMarks")} />
                   {form.formState.errors.passMarks ? (
@@ -1331,7 +1371,7 @@ export default function ExamsPage() {
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-700">
-                    Description / Syllabus
+                    {t.exams.descriptionLabel}
                   </label>
                   <Input {...form.register("description")} />
                 </div>
@@ -1343,14 +1383,14 @@ export default function ExamsPage() {
                   variant="outline"
                   onClick={() => setExamModalOpen(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button type="submit" disabled={form.formState.isSubmitting}>
                   {form.formState.isSubmitting
-                    ? "Saving..."
+                    ? t.common.saving
                     : editingExam
-                      ? "Save Changes"
-                      : "Create Examination"}
+                      ? t.common.saveChanges
+                      : t.exams.createExamSubmit}
                 </Button>
               </DialogFooter>
             </form>
@@ -1366,17 +1406,22 @@ export default function ExamsPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Controlled Result Correction</DialogTitle>
+              <DialogTitle>{t.exams.correctionDialogTitle}</DialogTitle>
               <DialogDescription>
                 {correctRow
-                  ? `Audited score correction for ${correctRow.fullName} (${correctRow.studentCode}). Recalculates grade and merit ranks.`
+                  ? t.exams.correctionDialogDesc(
+                      correctRow.fullName,
+                      correctRow.studentCode
+                    )
                   : ""}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Corrected Marks (/{marksSheet?.exam.totalMarks}) *
+                  {t.exams.correctedMarksLabel(
+                    fmtNumber(marksSheet?.exam.totalMarks ?? 0)
+                  )}
                 </label>
                 <Input
                   type="number"
@@ -1387,17 +1432,17 @@ export default function ExamsPage() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Audit Reason *
+                  {t.exams.auditReasonLabel}
                 </label>
                 <Input
                   value={corrReason}
                   onChange={(e) => setCorrReason(e.target.value)}
-                  placeholder="e.g., Rechecking script total mismatch"
+                  placeholder={t.exams.auditReasonPlaceholder}
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-slate-700">
-                  Remarks
+                  {t.exams.colRemarks}
                 </label>
                 <Input
                   value={corrRemarks}
@@ -1407,13 +1452,13 @@ export default function ExamsPage() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setCorrectRow(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 disabled={correcting}
                 onClick={() => void handleControlledCorrection()}
               >
-                {correcting ? "Updating..." : "Apply Audited Correction"}
+                {correcting ? t.exams.updating : t.exams.applyCorrection}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1424,9 +1469,9 @@ export default function ExamsPage() {
           onOpenChange={(o) => {
             if (!o) setArchiveTarget(null);
           }}
-          title="Archive Examination?"
-          description={`Archiving "${archiveTarget?.title}" removes it from active schedules while preserving audit history.`}
-          confirmLabel="Archive"
+          title={t.exams.archiveTitle}
+          description={t.exams.archiveDesc(archiveTarget?.title ?? "")}
+          confirmLabel={t.common.archive}
           variant="destructive"
           isPending={archiving}
           onConfirm={handleArchiveExam}
@@ -1451,17 +1496,15 @@ function MeritListSection({
   loading: boolean;
   portalMode?: boolean;
 }) {
+  const { t, fmtNumber, fmtPercent, statusLabel } = useLanguage();
   const currentExam = exams.find((e) => e.id === selectedExamId);
 
   return (
     <Card className="overflow-hidden">
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <CardTitle>Merit List & Performance Summary</CardTitle>
-          <CardDescription>
-            Standard competition ranking (ties share position) ordered by obtained
-            marks.
-          </CardDescription>
+          <CardTitle>{t.exams.meritTitle}</CardTitle>
+          <CardDescription>{t.exams.meritDesc}</CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2 no-print">
           <select
@@ -1471,7 +1514,7 @@ function MeritListSection({
           >
             {exams.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.title} ({e.status})
+                {e.title} ({statusLabel(e.status)})
               </option>
             ))}
           </select>
@@ -1482,7 +1525,7 @@ function MeritListSection({
               onClick={() => window.print()}
             >
               <Printer className="h-3.5 w-3.5" />
-              Print
+              {t.common.print}
             </Button>
           ) : null}
         </div>
@@ -1491,8 +1534,8 @@ function MeritListSection({
       {portalMode && currentExam && currentExam.status !== "PUBLISHED" ? (
         <CardContent>
           <EmptyState
-            title="Results not published yet"
-            description="Merit rankings become visible once examination results are officially published."
+            title={t.exams.notPublishedTitle}
+            description={t.exams.notPublishedDesc}
           />
         </CardContent>
       ) : loading ? (
@@ -1500,36 +1543,38 @@ function MeritListSection({
       ) : !meritData || meritData.meritList.length === 0 ? (
         <CardContent>
           <EmptyState
-            title="No merit entries available"
-            description="Enter marks for this examination to generate the merit list."
+            title={t.exams.noMeritTitle}
+            description={t.exams.noMeritDesc}
           />
         </CardContent>
       ) : (
         <div className="space-y-4">
           <div className="grid gap-3 px-6 sm:grid-cols-4">
             <div className="rounded-lg bg-slate-50 p-3 text-xs">
-              <p className="text-slate-500">Appeared</p>
+              <p className="text-slate-500">{t.exams.appeared}</p>
               <p className="mt-0.5 text-lg font-bold text-slate-900">
-                {meritData.statistics.totalAppeared}
+                {fmtNumber(meritData.statistics.totalAppeared)}
               </p>
             </div>
             <div className="rounded-lg bg-emerald-50/70 p-3 text-xs">
-              <p className="text-emerald-700">Pass Rate</p>
+              <p className="text-emerald-700">{t.exams.passRate}</p>
               <p className="mt-0.5 text-lg font-bold text-emerald-900">
-                {meritData.statistics.passRate}% ({meritData.statistics.passedCount}
-                /{meritData.statistics.totalAppeared})
+                {fmtPercent(meritData.statistics.passRate)} (
+                {fmtNumber(meritData.statistics.passedCount)}/
+                {fmtNumber(meritData.statistics.totalAppeared)})
               </p>
             </div>
             <div className="rounded-lg bg-indigo-50/70 p-3 text-xs">
-              <p className="text-indigo-700">Highest Score</p>
+              <p className="text-indigo-700">{t.exams.highestScore}</p>
               <p className="mt-0.5 text-lg font-bold text-indigo-900">
-                {meritData.statistics.highestMarks} / {meritData.exam.totalMarks}
+                {fmtNumber(meritData.statistics.highestMarks)} /{" "}
+                {fmtNumber(meritData.exam.totalMarks)}
               </p>
             </div>
             <div className="rounded-lg bg-amber-50/70 p-3 text-xs">
-              <p className="text-amber-700">Batch Average</p>
+              <p className="text-amber-700">{t.exams.batchAverage}</p>
               <p className="mt-0.5 text-lg font-bold text-amber-900">
-                {meritData.statistics.averageMarks}
+                {fmtNumber(meritData.statistics.averageMarks)}
               </p>
             </div>
           </div>
@@ -1537,12 +1582,12 @@ function MeritListSection({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Position</TableHead>
-                <TableHead>Student</TableHead>
-                <TableHead>Obtained</TableHead>
-                <TableHead>Percentage</TableHead>
-                <TableHead>Grade</TableHead>
-                <TableHead>Result</TableHead>
+                <TableHead>{t.exams.colPosition}</TableHead>
+                <TableHead>{t.exams.colStudent}</TableHead>
+                <TableHead>{t.exams.colObtained}</TableHead>
+                <TableHead>{t.exams.colPercentage}</TableHead>
+                <TableHead>{t.exams.colGrade}</TableHead>
+                <TableHead>{t.exams.colResult}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1558,7 +1603,7 @@ function MeritListSection({
                             : "bg-slate-100 text-slate-700"
                       }`}
                     >
-                      #{m.rank ?? "—"}
+                      #{m.rank !== null ? fmtNumber(m.rank) : "—"}
                     </span>
                   </TableCell>
                   <TableCell>
@@ -1568,15 +1613,15 @@ function MeritListSection({
                     </p>
                   </TableCell>
                   <TableCell className="font-semibold text-slate-900">
-                    {m.marksObtained} / {m.totalMarks}
+                    {fmtNumber(m.marksObtained)} / {fmtNumber(m.totalMarks)}
                   </TableCell>
-                  <TableCell>{m.percentage}%</TableCell>
+                  <TableCell>{fmtPercent(m.percentage)}</TableCell>
                   <TableCell>
                     <Badge variant="outline">{m.grade}</Badge>
                   </TableCell>
                   <TableCell>
                     <Badge variant={m.isPassed ? "success" : "destructive"}>
-                      {m.isPassed ? "Pass" : "Fail"}
+                      {m.isPassed ? statusLabel("PASS") : statusLabel("FAIL")}
                     </Badge>
                   </TableCell>
                 </TableRow>
