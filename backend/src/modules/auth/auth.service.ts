@@ -27,6 +27,20 @@ export async function loginUser(email: string, password: string) {
       studentProfile: {
         select: { id: true, deletedAt: true },
       },
+      guardianLinks: {
+        where: { student: { deletedAt: null } },
+        orderBy: [{ isPrimary: "desc" }, { student: { studentCode: "asc" } }],
+        select: {
+          relationship: true,
+          student: {
+            select: {
+              id: true,
+              studentCode: true,
+              fullName: true,
+            },
+          },
+        },
+      },
     },
   });
 
@@ -93,6 +107,10 @@ export async function loginUser(email: string, password: string) {
         user.studentProfile && user.studentProfile.deletedAt === null
           ? user.studentProfile.id
           : null,
+      linkedStudents: user.guardianLinks.map((l) => ({
+        ...l.student,
+        relationship: l.relationship,
+      })),
       tenant: user.tenant
         ? {
             id: user.tenant.id,
@@ -148,6 +166,7 @@ export async function getCurrentUserProfile(auth: AuthContext) {
       },
       guardianLinks: {
         where: { student: { deletedAt: null } },
+        orderBy: [{ isPrimary: "desc" }, { student: { studentCode: "asc" } }],
         select: {
           relationship: true,
           student: {

@@ -218,6 +218,7 @@ describe("Guardian Portal Student-Switching & Scoped Summary", () => {
       .post("/api/v1/auth/login")
       .send({ email: guardianEmail, password: DEMO_PASS });
     expect(gLogin.status).toBe(200);
+    expect(gLogin.body.data.user.linkedStudents).toHaveLength(2);
     guardianToken = gLogin.body.data.token;
   });
 
