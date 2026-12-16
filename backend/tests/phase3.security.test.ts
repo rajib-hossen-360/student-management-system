@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { pgPool, prisma } from "../src/config/prisma.js";
 import { UserRole } from "../src/generated/prisma/client.js";
+import { clearRateLimitBuckets } from "../src/middleware/rateLimit.js";
 
 const app = createApp();
 const DEMO_PASS = process.env.DEMO_USER_PASSWORD || "Demo@2026!";
@@ -146,6 +147,112 @@ describe("Phase 3: Authentication, RBAC, Platform Super Admin & Multi-Tenant Iso
       expect(res.status).toBe(200);
       expect(res.body.data.role).toBe("GUARDIAN");
       expect(res.body.data.linkedStudents).toHaveLength(2);
+    });
+
+    it("rejects disallowed CORS origins cleanly with 403 CORS_FORBIDDEN", async () => {
+      const blocked = await request(app)
+        .get("/api/v1/health")
+        .set("Origin", "https://malicious.example.com");
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.error.code).toBe("CORS_FORBIDDEN");
+      expect(blocked.headers["access-control-allow-origin"]).toBeUndefined();
+    });
+
+    it("rate-limits brute-force logins per IP+email without locking out shared NAT coworkers or leaking account existence", async () => {
+      clearRateLimitBuckets();
+      try {
+        const sharedNatIp = "198.51.100.42";
+        const targetExisting = "owner@brightfuture.demo";
+        const targetMissing = "nonexistent-user@brightfuture.demo";
+
+        for (let i = 0; i < 5; i += 1) {
+          const r1 = await request(app)
+            .post("/api/v1/auth/login")
+            .set("x-vercel-forwarded-for", sharedNatIp)
+            .send({ email: targetExisting, password: "WrongPassword123!" });
+          expect(r1.status).toBe(401);
+
+          const r2 = await request(app)
+            .post("/api/v1/auth/login")
+            .set("x-vercel-forwarded-for", sharedNatIp)
+            .send({ email: targetMissing, password: "WrongPassword123!" });
+          expect(r2.status).toBe(401);
+        }
+
+        const blockedExisting = await request(app)
+          .post("/api/v1/auth/login")
+          .set("x-vercel-forwarded-for", sharedNatIp)
+          .send({ email: targetExisting, password: DEMO_PASS });
+        const blockedMissing = await request(app)
+          .post("/api/v1/auth/login")
+          .set("x-vercel-forwarded-for", sharedNatIp)
+          .send({ email: targetMissing, password: "WrongPassword123!" });
+
+        expect(blockedExisting.status).toBe(429);
+        expect(blockedMissing.status).toBe(429);
+        expect(blockedExisting.body.error).toEqual(blockedMissing.body.error);
+        expect(blockedExisting.body.error.code).toBe("RATE_LIMITED");
+        expect(Number(blockedExisting.headers["retry-after"])).toBeGreaterThan(0);
+
+        // Another user behind the same coaching center NAT IP can still sign in cleanly
+        const coworkerRes = await request(app)
+          .post("/api/v1/auth/login")
+          .set("x-vercel-forwarded-for", sharedNatIp)
+          .send({ email: "staff@brightfuture.demo", password: DEMO_PASS });
+        expect(coworkerRes.status).toBe(200);
+
+        // Legitimate owner signing in from a different IP is not blocked by single-IP attempts
+        const legitOtherIp = await request(app)
+          .post("/api/v1/auth/login")
+          .set("x-vercel-forwarded-for", "203.0.113.19")
+          .send({ email: targetExisting, password: DEMO_PASS });
+        expect(legitOtherIp.status).toBe(200);
+      } finally {
+        clearRateLimitBuckets();
+      }
+    });
+
+    it("rate-limits repeated distributed login failures per email and repeated change-password failures", async () => {
+      clearRateLimitBuckets();
+      try {
+        for (let i = 0; i < 15; i += 1) {
+          const r = await request(app)
+            .post("/api/v1/auth/login")
+            .set("x-vercel-forwarded-for", `203.0.113.${50 + i}`)
+            .send({ email: testOwnerEmail, password: "BadPassword!" });
+          expect(r.status).toBe(401);
+        }
+
+        const distBlocked = await request(app)
+          .post("/api/v1/auth/login")
+          .set("x-vercel-forwarded-for", "203.0.113.200")
+          .send({ email: testOwnerEmail, password: DEMO_PASS });
+        expect(distBlocked.status).toBe(429);
+        expect(distBlocked.body.error.code).toBe("RATE_LIMITED");
+
+        for (let i = 0; i < 5; i += 1) {
+          const cp = await request(app)
+            .post("/api/v1/auth/change-password")
+            .set("Authorization", `Bearer ${testOwnerToken}`)
+            .send({
+              currentPassword: "WrongCurrentPassword!",
+              newPassword: "NewStrongPassword#2026",
+            });
+          expect(cp.status).toBe(400);
+        }
+
+        const cpBlocked = await request(app)
+          .post("/api/v1/auth/change-password")
+          .set("Authorization", `Bearer ${testOwnerToken}`)
+          .send({
+            currentPassword: DEMO_PASS,
+            newPassword: "NewStrongPassword#2026",
+          });
+        expect(cpBlocked.status).toBe(429);
+        expect(cpBlocked.body.error.code).toBe("RATE_LIMITED");
+      } finally {
+        clearRateLimitBuckets();
+      }
     });
   });
 

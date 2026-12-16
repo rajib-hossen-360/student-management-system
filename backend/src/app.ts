@@ -5,6 +5,7 @@ import morgan from "morgan";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import { AppError } from "./utils/errors.js";
 import { admissionsRouter } from "./modules/admissions/admissions.routes.js";
 import { attendanceRouter } from "./modules/attendance/attendance.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
@@ -50,7 +51,9 @@ export function createApp() {
           callback(null, true);
           return;
         }
-        callback(new Error("Origin not allowed by CORS"));
+        callback(
+          new AppError(403, "CORS_FORBIDDEN", "Origin not allowed by CORS")
+        );
       },
       credentials: true,
     })

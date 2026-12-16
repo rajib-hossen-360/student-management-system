@@ -125,6 +125,8 @@ export const en = {
     OVERPAYMENT: "Payment exceeds the remaining due balance.",
     REVERSAL_EXCEEDS_PAYMENT: "Reversal amount exceeds the original payment.",
     EXAM_PUBLISHED_LOCKED: "Published results are locked; use controlled correction or unpublish first.",
+    RATE_LIMITED: "Too many authentication attempts. Please wait a few minutes and try again.",
+    CORS_FORBIDDEN: "Request origin is not permitted.",
     NETWORK_ERROR: "Unable to connect to the server. Please check your connection.",
   } as Record<string, string>,
   enums: {
@@ -423,6 +425,8 @@ export const en = {
     title: "Sign in to your account",
     description:
       "Enter your credentials or select a demo role card to test RBAC and multi-tenant isolation.",
+    standardDescription:
+      "Enter your registered email address and password to access your coaching center portal.",
     emailLabel: "Email Address",
     emailPlaceholder: "owner@brightfuture.demo",
     passwordLabel: "Password",

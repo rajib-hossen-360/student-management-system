@@ -36,8 +36,15 @@ interface LoginValues {
   password: string;
 }
 
-const DEMO_PASSWORD =
-  process.env.NEXT_PUBLIC_DEMO_PASSWORD || "Demo@2026!";
+const IS_DEMO_LOGIN_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
+
+function getEnabledDemoPassword(): string | null {
+  if (!IS_DEMO_LOGIN_ENABLED) {
+    return null;
+  }
+  return process.env.NEXT_PUBLIC_DEMO_PASSWORD || "Demo@2026!";
+}
 
 export default function LoginPage() {
   const { user, isLoading, login } = useAuth();
@@ -86,11 +93,15 @@ export default function LoginPage() {
   }
 
   async function handleDemoLogin(role: UserRole, email: string) {
+    const demoPassword = getEnabledDemoPassword();
+    if (!demoPassword) {
+      return;
+    }
     setActiveDemoRole(role);
     form.setValue("email", email);
-    form.setValue("password", DEMO_PASSWORD);
+    form.setValue("password", demoPassword);
     try {
-      await performLogin(email, DEMO_PASSWORD);
+      await performLogin(email, demoPassword);
     } finally {
       setActiveDemoRole(null);
     }
@@ -123,16 +134,26 @@ export default function LoginPage() {
       </header>
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-4 py-8 sm:px-6 lg:py-12">
-        <div className="grid w-full gap-8 lg:grid-cols-12 lg:items-start">
+        <div
+          className={
+            IS_DEMO_LOGIN_ENABLED
+              ? "grid w-full gap-8 lg:grid-cols-12 lg:items-start"
+              : "mx-auto w-full max-w-md"
+          }
+        >
           {/* Standard Email + Password Login Form */}
-          <Card className="lg:col-span-5">
+          <Card className={IS_DEMO_LOGIN_ENABLED ? "lg:col-span-5" : "w-full"}>
             <CardHeader className="space-y-1.5 pb-4">
               <div className="flex items-center gap-2 text-xs font-medium text-indigo-600">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
                 <span>{t.login.authBadge}</span>
               </div>
               <CardTitle className="text-xl">{t.login.title}</CardTitle>
-              <CardDescription>{t.login.description}</CardDescription>
+              <CardDescription>
+                {IS_DEMO_LOGIN_ENABLED
+                  ? t.login.description
+                  : t.login.standardDescription}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {authError ? (
@@ -208,95 +229,99 @@ export default function LoginPage() {
                 </Button>
               </form>
 
-              <div className="mt-5 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                <p className="font-medium text-slate-800">
-                  {t.login.demoNoteTitle}
-                </p>
-                <p className="mt-1">
-                  {t.login.demoNotePrefix}{" "}
-                  <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
-                    POST /api/v1/auth/login
-                  </code>
-                  . {t.login.demoNotePasswordLabel}{" "}
-                  <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
-                    {DEMO_PASSWORD}
-                  </code>
-                </p>
-              </div>
+              {IS_DEMO_LOGIN_ENABLED ? (
+                <div className="mt-5 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                  <p className="font-medium text-slate-800">
+                    {t.login.demoNoteTitle}
+                  </p>
+                  <p className="mt-1">
+                    {t.login.demoNotePrefix}{" "}
+                    <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
+                      POST /api/v1/auth/login
+                    </code>
+                    . {t.login.demoNotePasswordLabel}{" "}
+                    <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">
+                      {getEnabledDemoPassword()}
+                    </code>
+                  </p>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
-          {/* Six Backend-Verified Demo Role Login Cards */}
-          <div className="lg:col-span-7 space-y-4">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">
-                {t.login.demoSectionTitle}
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                {t.login.demoSectionDescription}
-              </p>
-            </div>
+          {/* Six Backend-Verified Demo Role Login Cards (flag-gated) */}
+          {IS_DEMO_LOGIN_ENABLED ? (
+            <div className="lg:col-span-7 space-y-4">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">
+                  {t.login.demoSectionTitle}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {t.login.demoSectionDescription}
+                </p>
+              </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              {DEMO_ACCOUNTS.map((account) => {
-                const isSigningIn = activeDemoRole === account.role;
-                const demoMeta = t.roles.demoAccounts[account.role];
-                return (
-                  <Card
-                    key={account.role}
-                    className="transition-all hover:border-indigo-300 hover:shadow-sm"
-                  >
-                    <CardContent className="flex h-full flex-col justify-between p-4">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900">
-                            {demoMeta.title}
-                          </h3>
-                          <Badge
-                            variant={
-                              account.role === "SUPER_ADMIN"
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {roleLabel(account.role)}
-                          </Badge>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {DEMO_ACCOUNTS.map((account) => {
+                  const isSigningIn = activeDemoRole === account.role;
+                  const demoMeta = t.roles.demoAccounts[account.role];
+                  return (
+                    <Card
+                      key={account.role}
+                      className="transition-all hover:border-indigo-300 hover:shadow-sm"
+                    >
+                      <CardContent className="flex h-full flex-col justify-between p-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-slate-900">
+                              {demoMeta.title}
+                            </h3>
+                            <Badge
+                              variant={
+                                account.role === "SUPER_ADMIN"
+                                  ? "default"
+                                  : "secondary"
+                              }
+                            >
+                              {roleLabel(account.role)}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-xs font-medium text-indigo-600">
+                            {demoMeta.subtitle}
+                          </p>
+                          <p className="mt-1.5 text-xs text-slate-500">
+                            {demoMeta.scopeNote}
+                          </p>
+                          <p className="mt-2 truncate font-mono text-[11px] text-slate-600">
+                            {account.email}
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs font-medium text-indigo-600">
-                          {demoMeta.subtitle}
-                        </p>
-                        <p className="mt-1.5 text-xs text-slate-500">
-                          {demoMeta.scopeNote}
-                        </p>
-                        <p className="mt-2 truncate font-mono text-[11px] text-slate-600">
-                          {account.email}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-3 w-full justify-between"
-                        disabled={
-                          form.formState.isSubmitting || activeDemoRole !== null
-                        }
-                        onClick={() =>
-                          void handleDemoLogin(account.role, account.email)
-                        }
-                      >
-                        <span>
-                          {isSigningIn
-                            ? t.login.authenticating
-                            : t.login.signInAs(demoMeta.title)}
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                      </Button>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-3 w-full justify-between"
+                          disabled={
+                            form.formState.isSubmitting || activeDemoRole !== null
+                          }
+                          onClick={() =>
+                            void handleDemoLogin(account.role, account.email)
+                          }
+                        >
+                          <span>
+                            {isSigningIn
+                              ? t.login.authenticating
+                              : t.login.signInAs(demoMeta.title)}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
       </main>
     </div>

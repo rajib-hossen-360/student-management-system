@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/auth.js";
 import { asyncHandler } from "../../middleware/errorHandler.js";
+import {
+  changePasswordRateLimiter,
+  loginRateLimiter,
+} from "../../middleware/rateLimit.js";
 import { validateBody } from "../../middleware/validate.js";
 import { recordAuditLog } from "../../utils/audit.js";
 import { sendSuccess } from "../../utils/response.js";
@@ -15,6 +19,7 @@ export const authRouter = Router();
 
 authRouter.post(
   "/login",
+  loginRateLimiter,
   validateBody(loginSchema),
   asyncHandler(async (req, res) => {
     const result = await loginUser(req.body.email, req.body.password);
@@ -34,6 +39,7 @@ authRouter.get(
 authRouter.post(
   "/change-password",
   requireAuth,
+  changePasswordRateLimiter,
   validateBody(changePasswordSchema),
   asyncHandler(async (req, res) => {
     const result = await changeUserPassword(

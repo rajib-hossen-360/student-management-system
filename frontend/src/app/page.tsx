@@ -10,6 +10,9 @@ import { useAuth } from "@/lib/auth-context";
 import { getDefaultRouteForRole } from "@/lib/rbac";
 import { useLanguage } from "@/providers/language-provider";
 
+const IS_DEMO_LOGIN_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
+
 export default function HomePage() {
   const { user } = useAuth();
   const { t } = useLanguage();
@@ -66,7 +69,9 @@ export default function HomePage() {
           <div className="flex flex-wrap gap-3 pt-2">
             <Button size="lg" asChild>
               <Link href="/login">
-                {t.landing.launchDemoLogin}
+                {IS_DEMO_LOGIN_ENABLED
+                  ? t.landing.launchDemoLogin
+                  : t.landing.portalLoginCta}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>

@@ -127,6 +127,9 @@ export const bn: TranslationDictionary = {
     REVERSAL_EXCEEDS_PAYMENT: "রিভার্সাল পরিমাণ মূল পেমেন্টের চেয়ে বেশি হতে পারবে না।",
     EXAM_PUBLISHED_LOCKED:
       "প্রকাশিত ফলাফল লক করা আছে; সংশোধনের জন্য নিয়ন্ত্রিত সংশোধন ব্যবহার করুন বা প্রকাশনা স্থগিত করুন।",
+    RATE_LIMITED:
+      "অতিরিক্ত প্রচেষ্টা শনাক্ত হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।",
+    CORS_FORBIDDEN: "এই উৎস থেকে অনুরোধ করার অনুমতি নেই।",
     NETWORK_ERROR: "সার্ভারের সাথে সংযোগ করা যাচ্ছে না। অনুগ্রহ করে সংযোগ পরীক্ষা করুন।",
   },
   enums: {
@@ -425,6 +428,8 @@ export const bn: TranslationDictionary = {
     title: "আপনার অ্যাকাউন্টে সাইন ইন করুন",
     description:
       "লগইন তথ্য দিন অথবা ভূমিকা-ভিত্তিক অনুমতি ও মাল্টি-টেন্যান্ট সুরক্ষা দেখতে নিচের ডেমো কার্ড নির্বাচন করুন।",
+    standardDescription:
+      "আপনার পোর্টালে প্রবেশ করতে নিবন্ধিত ইমেইল এবং পাসওয়ার্ড লিখুন।",
     emailLabel: "ইমেইল ঠিকানা",
     emailPlaceholder: "owner@brightfuture.demo",
     passwordLabel: "পাসওয়ার্ড",
