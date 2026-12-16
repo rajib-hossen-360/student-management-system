@@ -50,7 +50,7 @@ export default function HomePage() {
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-12 sm:px-6">
         <div className="max-w-3xl space-y-5">
-          <Badge>Phase 3 Demo Foundation Active</Badge>
+          <Badge>Phase 4 Coaching Management Demo Active</Badge>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-5xl">
             Shaping Academic Excellence & Competitive Success
           </h1>
@@ -111,8 +111,7 @@ export default function HomePage() {
         <div className="mt-8 flex items-center gap-2 text-xs text-slate-500">
           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           <span>
-            Connected to PostgreSQL <code>bfcc_demo</code> via Prisma 7.10.1
-            and Express REST API.
+            Connected to PostgreSQL via Prisma 7.10.1 and Express REST API.
           </span>
         </div>
       </main>
